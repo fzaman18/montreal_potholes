@@ -1,0 +1,341 @@
+/* What the Hole? | shared styles for all three pages
+   Colours live in ONE place (the variables below). The map code reads them too,
+   so the page, the switches, the charts and the dots always match.
+   Look: warm cream page, solid orange bar on top, white cards, charcoal text (inspired by my three mockups). */
+
+:root {
+  color-scheme: light;
+  --bg: #F5F2E9;          /* page background (cream) */
+  --text: #262A2D;        /* text (charcoal) */
+  --card: #FFFFFF;        /* cards and panels */
+  --border: #E4E0D3;
+  --muted: #5C6166;       /* secondary text */
+  --accent: #E2733C;      /* the orange */
+  --on-accent: #262A2D;   /* text on orange stays dark: white on orange is too faint */
+  --rust: #9A4A22;        /* small spaced-out labels above headings */
+  --ink: #262A2D;         /* dark buttons */
+  --on-ink: #F5F2E9;
+  --track-off: #CFC9B8;   /* a switch that is turned off */
+
+  /* one colour per year (validated: colour-blind check, lightness band, normal-vision gap) */
+  --c2021: #B33A3A;       /* brick red */
+  --c2022: #CC79A7;       /* pink */
+  --c2023: #009E73;       /* green */
+  --c2024: #0072B2;       /* blue */
+  --c2025: #E69F00;       /* amber */
+
+  /* street colours by number of patch stops: light tan = few, near-black brown = many.
+     The lines also get thicker with the count (see STREET_WIDTHS in map.js), so the classes never rely on colour alone. */
+  --s1: #AA9C8A;
+  --s2: #857867;
+  --s3: #655948;
+  --s4: #443829;
+  --s5: #201608;
+
+  --outline: #262A2D;     /* thin ring around each dot */
+  --radius: 14px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1B1D21;
+  --text: #F5F2E9;
+  --card: #25282D;
+  --border: #3A3E45;
+  --muted: #B5B2A8;
+  --rust: #E39A72;
+  --ink: #F5F2E9;
+  --on-ink: #1B1D21;
+  --track-off: #4A4E56;
+  --c2021: #C0392B;       /* the dark-mode year colours are their own validated set */
+  --c2022: #CC75BA;
+  --c2024: #338CED;
+  --c2025: #D28E05;
+  --s1: #736756;
+  --s2: #978A78;
+  --s3: #BDAF9D;
+  --s4: #E0D2BF;
+  --s5: #FFF3DF;          /* in dark mode, brighter = more stops */
+  --outline: #F5F2E9;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+a { color: var(--text); text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.skip {
+  position: absolute; left: -999px; top: 8px;
+  background: var(--card); color: var(--text); padding: 8px 12px; border-radius: 8px; z-index: 2000;
+}
+.skip:focus { left: 8px; }
+
+/* ---------- solid orange bar and header ---------- */
+.topline { height: 12px; background: var(--accent); }
+
+.head { max-width: 1280px; margin: 0 auto; padding: 0 20px; }
+.topbar {
+  display: flex; align-items: center; gap: 12px 28px; flex-wrap: wrap;
+  padding: 18px 0 14px; border-bottom: 2px solid var(--border);
+}
+.brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); }
+.brand .pin {
+  width: clamp(2.1rem, 4.2vw, 3rem); height: clamp(2.1rem, 4.2vw, 3rem); flex: none;
+  fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linejoin: round;
+}
+.brand-name { font-family: var(--font); font-weight: 800; font-size: clamp(2rem, 4.2vw, 2.9rem); letter-spacing: -0.035em; line-height: 1; }   /* Inter, the same family as every heading on the page */
+.brand-name .q { color: var(--text); }   /* the question mark matches the rest of the name */
+
+.nav { display: flex; gap: 6px 24px; flex-wrap: wrap; margin-left: auto; align-items: center; }
+.nav a {
+  text-decoration: none; padding: 6px 2px; font-weight: 500; font-size: 1.05rem;
+  border-bottom: 3px solid transparent;
+}
+.nav a:hover { border-bottom-color: var(--border); }
+.nav a[aria-current="page"] { font-weight: 700; border-bottom-color: var(--accent); }
+
+.icon-btn {
+  width: 42px; height: 42px; border-radius: 50%; cursor: pointer;
+  background: transparent; color: var(--text); border: 1.5px solid var(--border);
+  display: inline-grid; place-items: center;
+}
+.icon-btn:hover { background: var(--card); }
+.icon-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon-btn .sun { display: none; }
+:root[data-theme="dark"] .icon-btn .moon { display: none; }
+:root[data-theme="dark"] .icon-btn .sun { display: block; }
+
+/* ---------- page ---------- */
+.shell { max-width: 1280px; margin: 0 auto; padding: 0 20px 48px; }
+.intro { padding: 22px 0 6px; }
+.eyebrow {
+  margin: 0 0 6px; font-size: 0.78rem; font-weight: 700;
+  letter-spacing: 0.16em; text-transform: uppercase; color: var(--rust);
+}
+h1, h2, h3 { line-height: 1.15; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); font-weight: 800; }
+.intro p { max-width: 66ch; margin: 8px 0 0; color: var(--muted); }
+
+.card {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 16px 18px;
+}
+.card h2 { font-size: 1.05rem; font-weight: 700; }
+.card h3 { font-size: 0.78rem; margin: 0 0 8px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.card .sub { margin: 2px 0 0; color: var(--muted); font-size: 0.88rem; }
+
+/* ---------- the four blocks: [selected area | map] above [explore | route planning] ---------- */
+.layout {
+  display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; margin-top: 16px;
+  grid-template-areas: "panel map" "explore route";
+  align-items: stretch;                      /* blocks in the same row always end at the same height */
+}
+.panel { grid-area: panel; min-width: 0; }
+.explore { grid-area: explore; min-width: 0; }
+.route { grid-area: route; min-width: 0; }
+.mapwrap { grid-area: map; position: relative; min-width: 0; display: flex; flex-direction: column; }
+#map {
+  flex: 1 1 auto; min-height: clamp(520px, 84vh, 860px);       /* tall enough to match the panel beside it; it stretches if the panel is taller */
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--card);
+  isolation: isolate;                        /* the map's own layers stay inside it, under the search bar and the notes */
+}
+.leaflet-container { font-family: var(--font); background: var(--card); }
+
+/* the pointing finger over anything clickable (the dots are not Leaflet "interactive" layers, so Leaflet cannot do this itself) */
+body:not(.leaflet-dragging) .leaflet-container.is-pointer,
+body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
+
+/* dark mode: the light basemap is inverted into a dark one (dots and streets are drawn above it, so they keep their colours) */
+:root[data-theme="dark"] .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9); }
+
+/* "loading" box on top of the map while the street files arrive */
+.map-loading {
+  position: absolute; left: 12px; right: 12px; top: 12px; z-index: 1000;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); font-size: 0.92rem;
+}
+.map-loading progress { display: block; width: 100%; height: 8px; margin-top: 8px; accent-color: var(--accent); }
+
+/* controls on top of the map: year buttons, reset buttons, dot sliders */
+.controls { margin-top: 16px; padding: 14px 16px; }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.row + .row { margin-top: 12px; }
+.label { font-weight: 700; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip {
+  display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+  font: inherit; font-weight: 500; color: var(--muted);
+  background: transparent; border: 1.5px solid var(--border); border-radius: 999px; padding: 6px 14px;
+}
+.chip .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--c); background: transparent; }   /* off = hollow ring, on = filled */
+.chip[aria-pressed="true"] { color: var(--text); border-color: var(--text); background: var(--bg); }
+.chip[aria-pressed="true"] .dot { background: var(--c); }
+.chip[data-year="2021"] { --c: var(--c2021); }
+.chip[data-year="2022"] { --c: var(--c2022); }
+.chip[data-year="2023"] { --c: var(--c2023); }
+.chip[data-year="2024"] { --c: var(--c2024); }
+.chip[data-year="2025"] { --c: var(--c2025); }
+.btn {
+  font: inherit; font-weight: 500; cursor: pointer; color: var(--text);
+  background: transparent; border: 1.5px solid var(--text); border-radius: 999px; padding: 6px 14px;
+}
+.btn:hover { background: var(--bg); }
+.btn-dark { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }   /* the opposite of the outlined buttons: "Show whole area" */
+.btn-dark:hover { background: var(--ink); opacity: 0.86; }
+.linkbtn {
+  font: inherit; font-size: 0.92rem; font-weight: 600; color: var(--text); background: none; border: 0;
+  padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+}
+.sliders { transition: opacity 0.2s; }
+.sliders label { font-weight: 500; }
+.sliders output { font-size: 0.85rem; color: var(--muted); margin-left: 4px; font-variant-numeric: tabular-nums; }
+.sliders input[type="range"] { width: 150px; accent-color: var(--accent); }
+.sliders.is-off label, .sliders.is-off input { opacity: 0.45; }
+.sliders input:disabled { cursor: not-allowed; }
+.hint { margin: 0; font-size: 0.9rem; color: var(--muted); }
+/* a short note on the map (a missing file, or "too many dots") */
+.status {
+  position: absolute; right: 12px; bottom: 34px; z-index: 6; max-width: min(70%, 420px); margin: 0;
+  background: var(--card); color: var(--muted); border: 1px solid var(--border); border-radius: 10px;
+  padding: 6px 10px; font-size: 0.85rem; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+.status:empty { display: none; }
+.status.error { color: var(--text); font-weight: 700; }
+
+/* the search bar on top of the map, to the right of the zoom buttons */
+.map-search {
+  position: absolute; z-index: 6; top: 10px; left: 54px; right: 10px; margin: 0;
+  display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 14px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+.map-search svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2.2; stroke-linecap: round; }
+.map-search input {
+  flex: 1; min-width: 0; height: 100%; font: inherit; color: var(--text); background: transparent; border: 0; outline: 0;
+}
+.map-search input::placeholder { color: var(--muted); opacity: 1; }
+.map-search:focus-within { border-color: var(--text); }
+.map-search input:disabled { cursor: not-allowed; }
+
+/* the explore block under the panel (the borough menu) and the route planning block under the map */
+.explore .hint { margin-top: 10px; }
+.field label { display: block; font-weight: 600; font-size: 0.92rem; margin-bottom: 4px; }
+.field select, .field input {
+  width: 100%; font: inherit; color: var(--text); background: var(--bg);
+  border: 1.5px solid var(--border); border-radius: 10px; padding: 9px 10px;
+}
+.field select:disabled, .field input:disabled { opacity: 0.6; cursor: not-allowed; }
+.field input::placeholder { color: var(--muted); opacity: 1; }
+.route .hint { margin-top: 10px; }
+.route-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* the "selected area" panel */
+.panel h2 { font-size: 1.35rem; font-weight: 800; }
+.big-box { margin: 14px 0 0; padding: 12px 14px; background: var(--bg); border-radius: 12px; }
+.big { margin: 0; font-weight: 800; font-size: 2.3rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.big-label { margin: 6px 0 0; color: var(--muted); font-size: 0.92rem; }
+.msg { margin: 12px 0 0; padding: 8px 10px; border-left: 4px solid var(--border); background: var(--bg); font-size: 0.92rem; }
+.msg.alert { border-left-color: var(--accent); font-weight: 700; }
+.note { margin: 14px 0 0; font-size: 0.85rem; color: var(--muted); }
+.facts p { margin: 6px 0 0; font-size: 0.92rem; }
+.facts p strong { font-weight: 700; }                 /* only the labels (Pavement condition, Roughness) are bold */
+.panel h3.sect { margin-top: 18px; }
+
+.bar-row { display: grid; grid-template-columns: 3rem 1fr 4.6rem; align-items: center; gap: 8px; margin-top: 6px; }
+.bar-row.off { opacity: 0.4; }
+.bar-name { font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.bar-track { height: 14px; }
+.bar-fill { display: block; height: 100%; background: var(--c); border-radius: 0 4px 4px 0; min-width: 2px; }
+.bar-num { font-size: 0.88rem; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---------- dashboards under the map ---------- */
+.glance { margin-top: 28px; }
+.glance > h2 { font-size: 1.5rem; font-weight: 800; margin-bottom: 12px; }
+.glance-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }   /* both cards always the same height */
+.glance-grid > .card { display: flex; flex-direction: column; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.chart { position: relative; margin-top: 6px; flex: 1 1 auto; min-height: 240px; }          /* grows to fill its card, so the monthly card matches the street list beside it */
+.chart svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+.chart text { font-family: var(--font); font-size: 11px; fill: var(--muted); }
+.chart .gridline { stroke: var(--border); stroke-width: 1; }
+.chart .peak { fill: var(--text); font-weight: 700; }
+.chart .seg { stroke: var(--card); stroke-width: 2; }       /* a 2 px gap in the card colour between the stacked years */
+.chart .hot { fill: var(--bg); opacity: 0; }
+.chart .hot.on { opacity: 1; }
+.chart .hit { fill: transparent; cursor: pointer; }
+.legend-row { display: flex; gap: 6px 14px; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
+.legend-row span { display: inline-flex; align-items: center; gap: 6px; }
+.legend-row i { width: 12px; height: 12px; border-radius: 3px; background: var(--c); display: inline-block; }
+.tip {
+  position: absolute; z-index: 5; pointer-events: none; min-width: 140px;
+  background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
+  padding: 8px 10px; font-size: 0.82rem; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+}
+.tip strong { display: block; margin-bottom: 4px; font-size: 0.88rem; }
+.tip .r { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.tip .r i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); display: inline-block; flex: none; }
+.tip .r b { margin-left: auto; padding-left: 12px; font-weight: 600; }
+.tip .t { border-top: 1px solid var(--border); margin-top: 5px; padding-top: 4px; font-weight: 700; display: flex; }
+.tip .t b { margin-left: auto; padding-left: 12px; }
+.table-wrap { overflow-x: auto; margin-top: 6px; }
+.table-wrap table { border-collapse: collapse; width: 100%; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.table-wrap th, .table-wrap td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.table-wrap th:first-child, .table-wrap td:first-child { text-align: left; }
+.empty { margin: 14px 0 6px; color: var(--muted); font-size: 0.95rem; }
+
+#rank-list { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; }
+.rank-row { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) 4.2rem; align-items: center; gap: 10px; margin-top: 6px; }
+.rank-name { min-width: 0; line-height: 1.2; }
+.rank-name .rn { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 500; overflow-wrap: anywhere; }
+.rank-name .rb { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 0.75rem; color: var(--muted); }
+.rank-track { height: 18px; }
+.rank-fill { display: block; height: 100%; background: var(--accent); border-radius: 0 5px 5px 0; min-width: 3px; }
+.rank-num { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; font-size: 0.92rem; }
+.rank-row.me .rn { font-weight: 800; }
+.rank-row.me .rank-fill { box-shadow: 0 0 0 2px var(--text); }
+.rank-gap { margin: 6px 0 0; color: var(--muted); font-size: 0.85rem; text-align: center; }
+.rank-slot { min-height: 5.8rem; margin-top: 4px; }          /* the same height whether it holds a hint, a note or the picked street */
+.rank-note { margin: 12px 0 0; color: var(--muted); font-size: 0.9rem; }
+
+/* ---------- map legend and popup ---------- */
+.legend {
+  background: var(--card); color: var(--text); border: 1px solid var(--border);
+  border-radius: 12px; padding: 8px 12px; font-size: 12px; line-height: 1.5; max-width: 210px;
+}
+.legend strong { display: block; margin-bottom: 4px; font-size: 12px; }
+.legend .item { display: flex; align-items: center; gap: 8px; min-height: 12px; }
+.legend .swatch { width: 26px; flex: none; border-radius: 2px; background: var(--s1); }
+
+.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--card); color: var(--text); }
+.stop-popup { font-size: 14px; }
+.stop-popup p { margin: 6px 0 0; }
+.stop-popup .when { display: flex; align-items: center; margin-top: 4px; }
+.stop-popup .y { width: 12px; height: 12px; border-radius: 50%; background: var(--c); border: 1.5px solid var(--outline); margin-right: 8px; flex: none; }
+.stop-popup .small { font-size: 12px; color: var(--muted); }
+
+.foot { margin: 24px 0 0; font-size: 0.85rem; color: var(--muted); max-width: 90ch; }
+
+/* ---------- phones and narrow windows ---------- */
+@media (max-width: 1000px) {
+  .layout { grid-template-columns: 1fr; grid-template-areas: "map" "panel" "explore" "route"; }   /* on a phone: the map first, then the panel, the borough block and the route block */
+  #map { flex: none; height: 64vh; min-height: 360px; }
+  .glance-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .nav { order: 3; margin-left: 0; width: 100%; gap: 4px 18px; }
+  .icon-btn { margin-left: auto; }
+  .rank-row { grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr) 3.6rem; }
+  .sliders input[type="range"] { width: 120px; }
+  .route-fields { grid-template-columns: 1fr; }
+}
