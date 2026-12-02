@@ -6,6 +6,7 @@
 //   4. shows the numbers (the side panel, a monthly chart and a top-5 busiest-streets list)
 //      for the whole Island, for one borough, or for the street block the reader clicks
 //   5. remembers display settings (theme, dot size, dot opacity) on this device only
+//   6. plans a route between two places and counts the patch stops along it (free services: Nominatim, OSRM, Valhalla)
 
 // ============================================================
 // 1. SETTINGS (the numbers you might want to change)
@@ -92,6 +93,8 @@ function applyTheme(theme) {
   button.setAttribute("aria-pressed", String(theme === "dark"));
   button.setAttribute("aria-label", theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
   refreshPalette();
+  drawRoute();                   // the route lines and cards use the theme colours too
+  renderRoute();
   if (ready) {
     restyleStreets();
     highlight();
@@ -229,11 +232,14 @@ class CanvasOverlay {
   }
 }
 
-// Three layers on top of the basemap, in this order: streets, then dots, then the clicked street.
+// Layers on top of the basemap, in this order: streets, the clicked street, the route, then the dots.
 map.createPane("streets").style.zIndex = 420;
 map.createPane("picked").style.zIndex = 440;                      // the orange line of the picked street...
-map.createPane("dots").style.zIndex = 450;                        // ...with the dots drawn over it
+map.createPane("route").style.zIndex = 445;                       // ...the orange route lines (solid and dashed)...
+map.createPane("dots").style.zIndex = 450;                        // ...with the dots drawn over both
 const pickedLayer = L.layerGroup().addTo(map);                 // the clicked street (two ordinary Leaflet lines)
+const routeLayer = L.layerGroup().addTo(map);                  // the planned routes (two ordinary Leaflet lines each)
+const pinLayer = L.layerGroup().addTo(map);                    // the black start dot and the black end pin
 const streetsOverlay = new CanvasOverlay("streets", (ctx, view) => drawStreets(ctx, view));
 const dotsOverlay = new CanvasOverlay("dots", (ctx, view) => drawDotsNow(ctx, view), () => updateDotStatus());
 
@@ -674,6 +680,7 @@ function setupSearch() {
     }
   });
   $("search-clear").addEventListener("click", () => { clearSearch(); input.focus(); });
+  $("search-head").addEventListener("mousedown", e => e.preventDefault());       // pressing Clear must not close the list first (Safari does not focus buttons on click)
   $("search-forget").addEventListener("click", () => { forgetSearches(); input.focus(); });
   form.addEventListener("focusout", e => { if (!form.contains(e.relatedTarget)) closeSearch(); });
   window.addEventListener("resize", () => { if (!input.disabled) input.placeholder = searchPlaceholder(); });
@@ -1145,6 +1152,7 @@ function showDot(d) {
 }
 
 map.on("click", function (e) {
+  if (plan.pick) { pickPoint(e.latlng); return; }       // picking a start or an end for the route: this click is for that
   if (!ready) return;
   const mpp = metresPerPixel(e.latlng.lat);
   const dot = nearestDot(e.latlng, Math.max(state.size + 3, 10) * mpp);   // a dot first (only drawn at street level)
@@ -1690,7 +1698,11 @@ function renderRank() {
   } else if (kind === "block") {
     slot.appendChild(el("p", "rank-note", "This block has no street name in the City's file, so it cannot be ranked."));
   } else {
-    slot.appendChild(el("p", "rank-note", "Click a street on the map to see where it ranks here."));
+    const note = el("p", "rank-note"), link = el("button", "rank-link", "Click a street on the map to see where it ranks here.");
+    link.type = "button";
+    link.addEventListener("click", scrollToMap);          // the line itself takes the reader up to the map (the map's view stays as it is)
+    note.appendChild(link);
+    slot.appendChild(note);
   }
   list.appendChild(slot);
 }
@@ -1702,6 +1714,7 @@ function update() {                // something about the years or the style cha
   if (ready) restyleStreets();
   refreshDots();
   renderAll();
+  routeYearsChanged();           // the route cards follow the years too
 }
 
 function buildChips() {            // one button per year
@@ -1789,7 +1802,762 @@ if (window.ResizeObserver) {
 }
 
 // ============================================================
-// 11. START
+// 11. PLAN A ROUTE: a start, an end and a way to travel. Two routes are drawn and the patch stops along each are counted.
+// ============================================================
+// A stop counts as "along the route" when it is this close to the route's line. The City's stops sit right on the City's street lines
+// (half within 0.24 m, none over 1.3 m), so this only has to cover the gap between the route's line (OpenStreetMap) and the City's line.
+// Counts on three busy blocks: 10 m = 5,282, 15 m = 5,473, 20 m = 5,568. The page text under the cards follows this number.
+const ROUTE_NEAR_M = 15;
+const ROUTE_LOWER_SHARE = 0.95;             // Route B is only called "lower" when it has at most 95% of Route A's stops (5% fewer) and fewer stops per km
+const ROUTE_EXTRA_MS = 7000;               // the second try, made only to look for another way, gives up sooner
+const ROUTE_SAME_M = 20;                   // a route that stays within this many metres of another one for almost all of its length is the same route
+const ROUTE_SAME_SHARE = 0.95;
+const ROUTE_MIN_MAP = 160;                 // on a short screen the route cards come first, but at least this many pixels of the map stay in view
+const ROUTE_MAX_KM = 60;                   // this planner is for trips on and around the Island
+const ROUTE_TIMEOUT_MS = 12000;            // how long one service gets to answer before the next one is tried
+const GEOCODE_GAP_MS = 1100;               // Nominatim (the address search) asks for at most one search per second
+const AREA = { south: 45.30, north: 45.85, west: -74.15, east: -73.30 };   // places outside this box are not offered
+const MODE_WORDS = { car: "by car", bike: "by bike", foot: "on foot" };
+const M_LAT = 111320;                                          // metres in one degree of latitude
+const M_LON = 111320 * Math.cos(45.55 * Math.PI / 180);        // metres in one degree of longitude at Montréal's latitude
+
+// Free routing services, tried in this order. If one is down or too slow, the next one is asked.
+// OSRM wants longitude first; Valhalla wants named lat and lon. Both can send a second and third route ("alternatives").
+const VALHALLA = "https://valhalla1.openstreetmap.de/route?json=";
+const ROUTERS = {
+  car: [
+    { name: "OSRM", kind: "osrm", base: "https://routing.openstreetmap.de/routed-car/route/v1/driving" },
+    { name: "OSRM demo server", kind: "osrm", base: "https://router.project-osrm.org/route/v1/driving" },
+    { name: "Valhalla", kind: "valhalla", costing: "auto" }
+  ],
+  bike: [
+    { name: "OSRM", kind: "osrm", base: "https://routing.openstreetmap.de/routed-bike/route/v1/driving" },
+    { name: "Valhalla", kind: "valhalla", costing: "bicycle" }
+  ],
+  foot: [
+    { name: "OSRM", kind: "osrm", base: "https://routing.openstreetmap.de/routed-foot/route/v1/driving" },
+    { name: "Valhalla", kind: "valhalla", costing: "pedestrian" }
+  ]
+};
+
+// What the reader has set up in the route box.
+//   ends: the start and the end once they are found (text typed, place found, other matches, or a pin dropped on the map)
+//   result: the routes on show, or null.  pick: "from" or "to" while the reader is clicking the map for a place.
+const plan = { ends: { from: null, to: null }, mode: "car", result: null, pick: null, token: 0, lastSearch: 0, gap: GEOCODE_GAP_MS, rerun: null };
+
+class RouteError extends Error {
+  constructor(kind, detail) { super(kind); this.kind = kind; this.detail = detail; }
+}
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+function inArea(lat, lon) { return lat >= AREA.south && lat <= AREA.north && lon >= AREA.west && lon <= AREA.east; }
+function metresBetween(a, b) { return Math.hypot((a.lon - b.lon) * M_LON, (a.lat - b.lat) * M_LAT); }
+
+async function fetchJsonFrom(url, ms) {      // like getJson, but gives up after ms milliseconds
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ms);
+  try {
+    const response = await fetch(url, { signal: stop.signal });
+    if (!response.ok) { const err = new Error("HTTP " + response.status); err.status = response.status; throw err; }
+    return await response.json();
+  } finally { clearTimeout(timer); }
+}
+
+// ---------- words on the page ----------
+function minutesText(seconds) {
+  const m = Math.max(1, Math.round(seconds / 60));
+  return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") + " min";
+}
+function lengthText(metres) { return metres < 1000 ? Math.round(metres) + " m" : (metres / 1000).toFixed(1) + " km"; }
+
+function say(text, isError) {                // the line of news under the buttons (also read out by screen readers)
+  const box = $("route-msg");
+  box.hidden = !text;
+  box.textContent = text || "";
+  box.className = isError ? "msg alert" : "msg";
+  $("route-live").textContent = text || "";
+}
+function setBusy(on, text) {
+  $("route-go").disabled = on;
+  $("route-go").textContent = on ? "Working..." : "Find routes";
+  $("route-form").setAttribute("aria-busy", String(on));
+  if (on && text) say(text);
+}
+function routeErrorText(err) {
+  switch (err.kind) {
+    case "notfound": return "No match for the " + (err.detail === "from" ? "start" : "end") + " in the Montréal area. Try a street number or a well-known name, or use the pin button to pick it on the map.";
+    case "geocoder": return "The address search did not answer. Wait a moment and try again, or use the pin buttons to pick the places on the map.";
+    case "same": return "The start and the end are the same place.";
+    case "far": return "That trip is longer than " + ROUTE_MAX_KM + " km. This planner is made for trips on and around the Island.";
+    case "noroute": return "No route " + MODE_WORDS[plan.mode] + " was found between these two places. Try spots closer to a street.";
+    case "down": return "No routing service answered. Check your connection and try again in a minute.";
+    default: return null;
+  }
+}
+
+// ---------- 1. finding a place from the words the reader typed ----------
+function shortLabel(display) {               // "1455, Boulevard De Maisonneuve Ouest, Quartier ..., Canada" -> "1455 Boulevard De Maisonneuve Ouest, Quartier ..."
+  const parts = String(display).split(", ");
+  if (parts.length > 1 && /^\d+[A-Za-z]?$/.test(parts[0])) parts.splice(0, 2, parts[0] + " " + parts[1]);
+  return parts.slice(0, 3).join(", ");
+}
+function fromNominatim(rows) {
+  return (Array.isArray(rows) ? rows : []).map(r => ({ lat: Number(r.lat), lon: Number(r.lon), label: shortLabel(r.display_name || r.name || ""), full: r.display_name || "" }));
+}
+function fromPhoton(json) {
+  const out = [];
+  ((json && json.features) || []).forEach(f => {
+    const c = f.geometry && f.geometry.coordinates, p = f.properties || {};
+    if (!c) return;
+    const street = p.street ? (p.housenumber ? p.housenumber + " " : "") + p.street : "";
+    const parts = [p.name, street, p.city || p.district || p.locality].filter((t, i, all) => t && all.indexOf(t) === i);
+    out.push({ lat: Number(c[1]), lon: Number(c[0]), label: parts.join(", ") || "Place", full: parts.join(", ") });
+  });
+  return out;
+}
+function cleanPlaces(list) {                 // only places inside the Montréal area, no repeats, at most five
+  const seen = new Set(), out = [];
+  list.forEach(p => {
+    if (!isFinite(p.lat) || !isFinite(p.lon) || !inArea(p.lat, p.lon)) return;
+    const key = p.label + "|" + p.lat.toFixed(4) + "|" + p.lon.toFixed(4);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(p);
+  });
+  return out.slice(0, 5);
+}
+
+// Nominatim first (OpenStreetMap's own address search), Photon if Nominatim does not answer or finds nothing.
+// A search only runs when the reader presses the button, never while typing, as the services ask.
+async function geocode(text) {
+  const typed = text.match(/^\s*(-?\d{1,3}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)\s*$/);     // "45.4972, -73.5788" is taken as it is
+  if (typed) {
+    const lat = Number(typed[1]), lon = Number(typed[2]);
+    return inArea(lat, lon) ? [{ lat: lat, lon: lon, label: "Point " + lat.toFixed(5) + ", " + lon.toFixed(5), full: "" }] : [];
+  }
+  const box = [AREA.west, AREA.north, AREA.east, AREA.south].join(",");
+  let answered = 0;
+  try {
+    const wait = plan.lastSearch + plan.gap - Date.now();
+    if (wait > 0) await sleep(wait);
+    plan.lastSearch = Date.now();
+    const rows = await fetchJsonFrom("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=ca&bounded=1&viewbox=" + box + "&q=" + encodeURIComponent(text), 10000);
+    answered++;
+    const found = cleanPlaces(fromNominatim(rows));
+    if (found.length > 0) return found;
+  } catch (err) { console.warn("Nominatim did not answer.", err); }
+  try {
+    const json = await fetchJsonFrom("https://photon.komoot.io/api/?limit=5&lat=45.5&lon=-73.6&bbox=" + [AREA.west, AREA.south, AREA.east, AREA.north].join(",") + "&q=" + encodeURIComponent(text), 10000);
+    answered++;
+    return cleanPlaces(fromPhoton(json));
+  } catch (err) { console.warn("Photon did not answer.", err); }
+  if (answered === 0) throw new RouteError("geocoder");
+  return [];
+}
+
+// ---------- 2. asking a routing service for the routes ----------
+function decodePolyline(text, precision) {   // Valhalla sends a route's shape as one compact piece of text; this turns it back into [lat, lon] pairs
+  const factor = Math.pow(10, precision), out = [];
+  let i = 0, lat = 0, lon = 0;
+  const next = () => {
+    let result = 0, shift = 0, b;
+    do { b = text.charCodeAt(i++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20 && i < text.length);
+    return (result & 1) ? ~(result >> 1) : (result >> 1);
+  };
+  while (i < text.length) {
+    lat += next();
+    lon += next();
+    out.push([lat / factor, lon / factor]);
+  }
+  return out;
+}
+function osrmRoutes(json) {
+  if (!json || json.code === "NoRoute") throw new RouteError("noroute");
+  if (json.code !== "Ok" || !json.routes) return [];
+  return json.routes.map(r => ({ coords: r.geometry.coordinates.map(c => [c[1], c[0]]), dist: r.distance, dur: r.duration, counts: {} }));
+}
+function valhallaRoutes(json) {
+  const trips = [json && json.trip].concat(((json && json.alternates) || []).map(a => a.trip)).filter(t => t && t.legs && t.legs.length > 0);
+  return trips.map(t => ({ coords: decodePolyline(t.legs[0].shape, 6), dist: t.summary.length * 1000, dur: t.summary.time, counts: {} }));
+}
+async function callRouter(svc, a, b, ms) {
+  if (svc.kind === "osrm") {
+    const url = more => svc.base + "/" + a.lon + "," + a.lat + ";" + b.lon + "," + b.lat + "?overview=full&geometries=geojson&steps=false&alternatives=" + more;
+    let json;
+    try { json = await fetchJsonFrom(url(3), ms); }
+    catch (err) { if (err.status === 400) json = await fetchJsonFrom(url("true"), ms); else throw err; }   // an older server may not know "3 routes"
+    return osrmRoutes(json);
+  }
+  const url = extra => VALHALLA + encodeURIComponent(JSON.stringify(Object.assign({ locations: [{ lat: a.lat, lon: a.lon }, { lat: b.lat, lon: b.lon }], costing: svc.costing }, extra)));
+  let json;
+  try { json = await fetchJsonFrom(url({ alternates: 2 }), ms); }
+  catch (err) { if (err.status === 400) json = await fetchJsonFrom(url({}), ms); else throw err; }
+  return valhallaRoutes(json);
+}
+function followsRoute(r, other) {            // true when almost all of route r runs along the route "other" (within ROUTE_SAME_M)
+  const n = other.coords.length, ox = new Float64Array(n), oy = new Float64Array(n);
+  for (let i = 0; i < n; i++) { ox[i] = other.coords[i][1] * M_LON; oy[i] = other.coords[i][0] * M_LAT; }
+  const step = Math.max(40, r.dist / 300);   // a test point about every 40 m (never more than about 300 in all)
+  const test = [];
+  let last = null, run = 0;
+  r.coords.forEach((c, i) => {
+    const x = c[1] * M_LON, y = c[0] * M_LAT;
+    if (last) run += Math.hypot(x - last[0], y - last[1]);
+    last = [x, y];
+    if (i === 0 || i === r.coords.length - 1 || run >= step) { test.push(last); run = 0; }
+  });
+  const allowedFar = Math.floor(test.length * (1 - ROUTE_SAME_SHARE));
+  let far = 0;
+  for (const p of test) {
+    let best = Infinity;
+    for (let i = 0; i + 1 < n && best > ROUTE_SAME_M; i++) best = Math.min(best, distToPiece(ox[i] - p[0], oy[i] - p[1], ox[i + 1] - p[0], oy[i + 1] - p[1]));
+    if (best > ROUTE_SAME_M && ++far > allowedFar) return false;
+  }
+  return true;
+}
+function distinctRoutes(list) {              // routes that really are another way, in the order given
+  const kept = [];
+  list.forEach(r => { if (!kept.some(k => followsRoute(r, k))) kept.push(r); });
+  return kept;
+}
+// The first service that answers gives the routes. When it offers only one, the next kind of service is asked too, because
+// services differ in how willing they are to offer another way. Its routes replace the single one only if there really is a
+// different way among them, so the times in the cards always come from one service and can be compared.
+async function getRoutes(a, b, mode, onMore) {
+  let why = "down", single = null;
+  const done = [];                           // the kinds of service that answered (a second server of the same kind would only repeat the answer)
+  for (const svc of ROUTERS[mode]) {
+    if (single && done.includes(svc.kind)) continue;
+    try {
+      if (single && onMore) onMore();
+      const routes = await callRouter(svc, a, b, single ? ROUTE_EXTRA_MS : ROUTE_TIMEOUT_MS);
+      let unique = [];
+      routes.forEach(r => { if (!unique.some(u => Math.abs(u.dist - r.dist) < 1 && Math.abs(u.dur - r.dur) < 1)) unique.push(r); });   // the same route twice is shown once
+      if (single) unique = distinctRoutes(unique);
+      if (unique.length > 0) done.push(svc.kind);
+      if (unique.length >= 2) return { routes: unique.slice(0, 3), via: svc.name };
+      if (unique.length === 1 && !single) single = { routes: unique, via: svc.name };
+    } catch (err) {
+      console.warn(svc.name + " did not give a route.", err);
+      if (!single && (err.kind === "noroute" || err.status === 400)) why = "noroute";      // the service answered, but it has no route between these spots
+    }
+  }
+  if (single) return single;
+  throw new RouteError(why);
+}
+
+// ---------- 3. counting the patch stops along a route ----------
+// Each piece of the route is filed in the same small grid squares the stops use, so a stop is only compared with the few pieces near it.
+function prepareRoute(r) {
+  const n = r.coords.length, x = new Float64Array(n), y = new Float64Array(n);
+  for (let i = 0; i < n; i++) { x[i] = r.coords[i][1] * M_LON; y[i] = r.coords[i][0] * M_LAT; }
+  const cells = new Map();
+  const dLon = ROUTE_NEAR_M / M_LON, dLat = ROUTE_NEAR_M / M_LAT;
+  for (let i = 0; i + 1 < n; i++) {
+    const a = r.coords[i], b = r.coords[i + 1];
+    const x0 = Math.floor((Math.min(a[1], b[1]) - dLon) / CELL), x1 = Math.floor((Math.max(a[1], b[1]) + dLon) / CELL);
+    const y0 = Math.floor((Math.min(a[0], b[0]) - dLat) / CELL), y1 = Math.floor((Math.max(a[0], b[0]) + dLat) / CELL);
+    for (let ix = x0; ix <= x1; ix++) {
+      for (let iy = y0; iy <= y1; iy++) {
+        const key = cellKey(ix, iy), list = cells.get(key);
+        if (list) list.push(i); else cells.set(key, [i]);
+      }
+    }
+  }
+  r.x = x; r.y = y; r.cells = cells;
+}
+function countAlong(r, year) {               // how many of that year's stops lie within ROUTE_NEAR_M of the route
+  const p = pointData[year];
+  if (!p) return null;
+  if (!r.cells) prepareRoute(r);
+  let total = 0;
+  r.cells.forEach((pieces, key) => {
+    const here = p.cells.get(key);
+    if (!here) return;
+    for (let k = 0; k < here.length; k++) {
+      const i = here[k], px = p.lon[i] * M_LON, py = p.lat[i] * M_LAT;
+      for (let j = 0; j < pieces.length; j++) {
+        const s = pieces[j];
+        if (distToPiece(r.x[s] - px, r.y[s] - py, r.x[s + 1] - px, r.y[s + 1] - py) <= ROUTE_NEAR_M) { total++; break; }
+      }
+    }
+  });
+  return total;
+}
+function countRoutes(routes) {               // count every route for every year that is switched on and loaded
+  [...state.years].forEach(y => {
+    if (!pointData[y]) return;
+    routes.forEach(r => { if (r.counts[y] === undefined) r.counts[y] = countAlong(r, y); });
+  });
+}
+function perKmRoute(x) { return x.toLocaleString("en-CA", { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }   // 1,079.0 and 16.5
+function routeStops(r) {                     // the numbers one route card shows, for the years switched on right now
+  const per = [];
+  let total = 0, waiting = false;
+  [...state.years].sort().forEach(y => {
+    if (r.counts[y] !== undefined) { per.push([y, r.counts[y]]); total += r.counts[y]; }
+    else if (!failed.has(y)) waiting = true;
+  });
+  const km = r.dist / 1000;
+  return { per: per, total: total, perKm: km > 0 ? total / km : 0, waiting: waiting };
+}
+function routeYearsChanged() {               // a year was switched on or off: the cards follow
+  const res = plan.result;
+  if (!res) return;
+  renderRoute();
+  const need = [...state.years].filter(y => res.shown.some(r => r.counts[y] === undefined) && !failed.has(y));
+  if (need.length === 0) return;
+  Promise.all(need.map(loadYear)).then(() => {
+    if (plan.result !== res) return;         // the reader cleared the route or planned a new one meanwhile
+    countRoutes(res.shown);
+    renderRoute();
+  });
+}
+
+// ---------- 4. drawing: the lines, the start dot, the end pin and the two cards ----------
+const dotIcon = L.divIcon({ className: "route-dot", html: "<span></span>", iconSize: [22, 22], iconAnchor: [11, 11] });
+const pinIcon = L.divIcon({
+  className: "route-pin", iconSize: [30, 40], iconAnchor: [15, 38],
+  html: '<svg viewBox="0 0 30 40" aria-hidden="true"><path d="M15 38S3 25 3 14.5a12 12 0 0 1 24 0C27 25 15 38 15 38z" fill="#14110F" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/><circle cx="15" cy="14.5" r="4.6" fill="#fff"/></svg>'
+});
+
+function drawRoute() {                       // best route = solid orange line, second route = dashed orange line (both with a dark edge)
+  routeLayer.clearLayers();
+  const res = plan.result;
+  if (!res) return;
+  for (let i = res.shown.length - 1; i >= 0; i--) {     // the dashed one first, so the solid one lies on top where they overlap
+    const dashed = i === 1;
+    const common = { pane: "route", interactive: false, lineJoin: "round", lineCap: dashed ? "butt" : "round", dashArray: dashed ? "12 10" : null };
+    L.polyline(res.shown[i].coords, Object.assign({ color: palette.halo, weight: 11, opacity: 0.9 }, common)).addTo(routeLayer);
+    L.polyline(res.shown[i].coords, Object.assign({ color: palette.pick, weight: 6, opacity: 1 }, common)).addTo(routeLayer);
+  }
+}
+function drawPins() {                        // a black dot at the start and a black pin at the end
+  pinLayer.clearLayers();
+  let from = plan.ends.from, to = plan.ends.to;
+  const res = plan.result;
+  if (res) {                                 // once there is a route, the dot and pin sit where the line really starts and stops
+    const c = res.shown[0].coords;
+    from = { lat: c[0][0], lon: c[0][1] };
+    to = { lat: c[c.length - 1][0], lon: c[c.length - 1][1] };
+  }
+  if (from) L.marker([from.lat, from.lon], { icon: dotIcon, interactive: false, keyboard: false }).addTo(pinLayer);
+  if (to) L.marker([to.lat, to.lon], { icon: pinIcon, interactive: false, keyboard: false, zIndexOffset: 200 }).addTo(pinLayer);
+}
+function fitRoute(scrolledOff) {             // zoom to both routes. scrolledOff = how many pixels of the map's top are scrolled out of sight
+  const res = plan.result;
+  if (!res) return;
+  const all = [];
+  res.shown.forEach(r => r.coords.forEach(c => all.push(c)));
+  // under the search bar when the top of the map is on screen; otherwise clear of the part that is scrolled away
+  const top = scrolledOff > 0 ? scrolledOff + 24 : 80;
+  map.fitBounds(L.latLngBounds(all), { paddingTopLeft: [40, top], paddingBottomRight: [40, 40], maxZoom: 17 });
+}
+function showMapInView() {                   // the "Show on map" link in the Explore card: the whole map window on screen, and the map on the picked borough
+  // the picked borough (and the compared one) fill the map, as when they were picked; with nothing picked, the whole Island.
+  // A street or block picked without a borough keeps its own view, so the link only brings the map on screen.
+  if (state.borough !== null || (state.street === null && state.pickedId === null)) fitBoroughs();
+  scrollToMap();
+}
+function scrollToMap() {                     // scroll so the whole map window is on screen (centred when it is shorter than the screen)
+  const box = $("map").parentElement.getBoundingClientRect();
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  const spare = window.innerHeight - box.height;                       // room left over when the map is shorter than the screen: half above, half below
+  const y = Math.max(0, box.top + window.scrollY - (spare > 0 ? spare / 2 : 8));
+  window.scrollTo({ top: y, behavior: motion });
+}
+function showRouteInView() {                 // a route was found: the lower part of the map (with the whole route) and the route cards on screen together
+  const res = plan.result;
+  if (!res) return;
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  if (window.matchMedia("(max-width: 1000px)").matches) {    // a phone: the cards are far below the map, so show the map; the button on the map jumps down to the numbers
+    fitRoute(0);
+    $("map").scrollIntoView({ behavior: motion, block: "center" });
+    return;
+  }
+  const now = window.scrollY, m = $("map").getBoundingClientRect(), c = $("route-cards").getBoundingClientRect();
+  const mapTop = m.top + now, mapBottom = m.bottom + now, cardsBottom = c.bottom + now;   // c = the two route cards (not the notes under them)
+  const furthest = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  const y = Math.min(furthest, Math.max(0, Math.min(cardsBottom + 16 - window.innerHeight, mapBottom - ROUTE_MIN_MAP)));   // the route cards end at the bottom of the screen, but keep some map above them
+  window.scrollTo({ top: y, behavior: motion });
+  fitRoute(Math.max(0, Math.round(y - mapTop)));            // the part of the map above the top of the screen cannot show the route
+}
+
+function routeKey(dashed) {                  // a short sample of the line, drawn like the one on the map: orange, dark edge, solid or dashed
+  const key = svg("svg", { "class": "rc-key", viewBox: "0 0 38 14", "aria-hidden": "true" });
+  const x1 = dashed ? 2 : 7, x2 = dashed ? 36 : 31;
+  const style = dashed ? { "stroke-dasharray": "8 5", "stroke-linecap": "butt" } : { "stroke-linecap": "round" };
+  key.appendChild(svg("line", Object.assign({ x1: x1, y1: 7, x2: x2, y2: 7, "stroke-width": 12, style: "stroke:var(--text)" }, style)));
+  key.appendChild(svg("line", Object.assign({ x1: x1, y1: 7, x2: x2, y2: 7, "stroke-width": 7, style: "stroke:var(--pick)" }, style)));
+  return key;
+}
+function routeTitle(res, i) {                // the bold words under the route name
+  if (i === 0) return "Fastest route";
+  const a = routeStops(res.shown[0]), b = routeStops(res.shown[1]);
+  // "Lower" means really lower: clearly fewer stops in total (not just a tie) AND fewer per km. A longer route with a few more stops is just an alternative.
+  if (!a.waiting && !b.waiting && a.per.length > 0) res.better = b.total <= a.total * ROUTE_LOWER_SHARE && b.perKm < a.perKm;     // while counting, the last answer stays
+  return res.better ? "Lower historical patching activity" : "Alternative route";
+}
+function routeCard(res, i) {
+  const r = res.shown[i], stats = routeStops(r), none = state.years.size === 0;
+  const card = el("article", "route-card");
+  card.dataset.route = String(i);
+  const head = el("div", "rc-head");
+  head.append(routeKey(i === 1), el("h4", "rc-name", "Route " + "AB"[i]), el("span", "rc-time", minutesText(r.dur)));
+  const sub = el("p", "rc-sub");
+  sub.append(el("strong", "", routeTitle(res, i)), document.createTextNode(" · " + lengthText(r.dist)));
+  const grid = el("div", "rc-stats");
+  const total = el("div"), perKm = el("div");
+  total.append(el("p", "rc-label", "Patching stops"), el("p", "rc-big", none ? "–" : stats.waiting ? "..." : fmt(stats.total)));
+  perKm.append(el("p", "rc-label", "Stops per km"), el("p", "rc-big", none ? "–" : stats.waiting ? "..." : perKmRoute(stats.perKm)));
+  grid.append(total, perKm);
+  card.append(head, sub, grid);
+  if (none) {
+    card.appendChild(el("p", "rc-wait", "Switch on at least one year above the map to count stops."));
+  } else if (stats.waiting) {
+    card.appendChild(el("p", "rc-wait", "Counting stops..."));
+  } else if (stats.per.length > 0) {
+    const bar = el("div", "rc-bar" + (stats.total === 0 ? " is-empty" : ""));    // one coloured piece per year, as wide as that year's share
+    bar.setAttribute("role", "img");
+    bar.setAttribute("aria-label", "Stops by year: " + stats.per.map(p => p[0] + ", " + p[1]).join("; "));
+    stats.per.forEach(p => {
+      if (p[1] === 0) return;
+      const piece = el("span");
+      piece.style.setProperty("--n", String(p[1]));
+      piece.style.setProperty("--c", palette.year[p[0]]);
+      bar.appendChild(piece);
+    });
+    const years = el("ul", "rc-years");
+    years.style.setProperty("--cols", String(stats.per.length));
+    stats.per.forEach(p => {
+      const li = el("li"), name = el("span", "rc-year"), swatch = el("i", "rc-sw");
+      swatch.style.setProperty("--c", palette.year[p[0]]);
+      name.append(swatch, document.createTextNode(String(p[0])));
+      li.append(name, el("strong", "rc-n", fmt(p[1])));
+      years.appendChild(li);
+    });
+    card.append(bar, years);
+  }
+  return card;
+}
+function renderRoute() {
+  const res = plan.result;
+  $("route-results").hidden = res === null;
+  $("route-jump").hidden = res === null;
+  if (res === null) return;
+  const cards = $("route-cards");
+  cards.textContent = "";
+  res.shown.forEach((r, i) => cards.appendChild(routeCard(res, i)));
+  const lost = [...state.years].sort().filter(y => failed.has(y));
+  $("route-lost").hidden = lost.length === 0;
+  $("route-lost").textContent = lost.length > 0 ? "The " + lost.join(", ") + " stops could not be loaded, so they are left out of the counts. Reload the page to try again." : "";
+}
+
+// ---------- 5. the start and the end: the words, the place found, other matches, a pin on the map ----------
+function updateMatch(end) {                  // the grey line under a field: what was found, and a way to see other matches
+  const note = $("route-" + end + "-match"), list = $("route-" + end + "-others"), cur = plan.ends[end];
+  note.textContent = "";
+  list.textContent = "";
+  list.hidden = true;
+  note.hidden = cur === null;
+  if (cur === null) return;
+  note.title = cur.full || "";
+  note.appendChild(document.createTextNode(cur.pinned ? "Pin on the map" : "Matched: " + cur.label));
+  if (cur.others.length === 0) return;
+  const more = el("button", "linkbtn", "Other matches");
+  more.type = "button";
+  more.setAttribute("aria-expanded", "false");
+  more.addEventListener("click", () => {
+    list.hidden = !list.hidden;
+    more.setAttribute("aria-expanded", String(!list.hidden));
+  });
+  note.appendChild(more);
+  cur.others.forEach(o => {
+    const li = el("li"), button = el("button", "", o.label);
+    button.type = "button";
+    button.title = o.full || "";
+    button.addEventListener("click", () => chooseMatch(end, o));
+    li.appendChild(button);
+    list.appendChild(li);
+  });
+}
+function chooseMatch(end, pick) {            // the reader prefers another match: it becomes the place, the old one joins the list
+  const cur = plan.ends[end];
+  const rest = [cur].concat(cur.others.filter(o => o !== pick)).map(c => ({ lat: c.lat, lon: c.lon, label: c.label, full: c.full }));
+  plan.ends[end] = { query: cur.query, lat: pick.lat, lon: pick.lon, label: pick.label, full: pick.full, others: rest };
+  updateMatch(end);
+  drawPins();
+  if (bothFilled()) findRoutes();
+}
+function bothFilled() { return $("route-from").value.trim() !== "" && $("route-to").value.trim() !== ""; }
+
+function startPick(end) {                    // "pick on the map": the next click on the map sets that end
+  plan.pick = end;
+  document.querySelectorAll(".route-pick").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.end === end)));
+  map.getContainer().classList.add("is-picking");
+  map.closePopup();
+  $("route-banner-text").textContent = end === "from" ? "Click the map to set the start." : "Click the map to set the end.";
+  $("route-banner").hidden = false;
+  if (window.matchMedia("(max-width: 1000px)").matches) $("map").scrollIntoView({ behavior: "smooth", block: "center" });   // on a phone the map is above this box
+}
+function stopPick() {
+  plan.pick = null;
+  document.querySelectorAll(".route-pick").forEach(b => b.setAttribute("aria-pressed", "false"));
+  map.getContainer().classList.remove("is-picking");
+  $("route-banner").hidden = true;
+}
+function pickPoint(latlng) {                 // the reader clicked the map while picking
+  const end = plan.pick;
+  if (!inArea(latlng.lat, latlng.lng)) { $("route-banner-text").textContent = "That spot is outside the Montréal area. Click closer to the Island."; return; }
+  const text = "Pin on the map (" + latlng.lat.toFixed(5) + ", " + latlng.lng.toFixed(5) + ")";
+  plan.ends[end] = { query: text, lat: latlng.lat, lon: latlng.lng, label: text, full: "", others: [], pinned: true };
+  $("route-" + end).value = text;
+  stopPick();
+  updateMatch(end);
+  drawPins();
+  if (bothFilled()) {
+    findRoutes();
+  } else {
+    $("route-" + (end === "from" ? "to" : "from")).focus();
+  }
+}
+
+// ---------- 5b. recent places: the places used in earlier routes, kept on this device only (like the street search) ----------
+const PLACES_KEY = "wth-recent-places";      // a short list of { label, full, lat, lon }, newest first
+const placeBox = { from: { shown: [], active: -1 }, to: { shown: [], active: -1 } };
+const placeKey = p => Number(p.lat).toFixed(4) + "," + Number(p.lon).toFixed(4);
+
+function loadPlaces() {                      // anything unreadable counts as "no recent places"
+  try {
+    const list = JSON.parse(localStorage.getItem(PLACES_KEY));
+    return Array.isArray(list) ? list.filter(p => p && typeof p.label === "string" && isFinite(p.lat) && isFinite(p.lon) && inArea(Number(p.lat), Number(p.lon))).slice(0, RECENT_MAX) : [];
+  } catch (err) { return []; }
+}
+function savePlaces(list) {
+  try {
+    if (list.length > 0) localStorage.setItem(PLACES_KEY, JSON.stringify(list)); else localStorage.removeItem(PLACES_KEY);
+  } catch (err) { /* a private window may refuse: then the places are simply not remembered */ }
+}
+function rememberPlaces() {                  // after a route was found: its two places go to the top (a pin dropped on the map is not remembered)
+  let list = loadPlaces();
+  [plan.ends.from, plan.ends.to].forEach(p => {
+    if (!p || p.pinned) return;
+    list = [{ label: p.label, full: p.full || "", lat: p.lat, lon: p.lon }].concat(list.filter(q => placeKey(q) !== placeKey(p)));
+  });
+  savePlaces(list.slice(0, RECENT_MAX));
+}
+function forgetPlaces() {                    // the "Clear" link in the list
+  savePlaces([]);
+  closePlaces("from");
+  closePlaces("to");
+  $("route-live").textContent = "Recent places cleared.";
+}
+function placesFor(end) {                    // the whole list while the box is empty or shows a place already found, otherwise the ones that match what is typed
+  const typed = $("route-" + end).value.trim(), cur = plan.ends[end], all = loadPlaces();
+  if (typed === "" || (cur && cur.query === typed)) return all;
+  const words = plain(typed).split(" ").filter(Boolean);
+  return all.filter(p => { const hay = " " + plain(p.label); return words.every(w => hay.includes(" " + w)); });
+}
+function closePlaces(end) {
+  $("route-" + end + "-drop").hidden = true;
+  $("route-" + end + "-list").textContent = "";
+  placeBox[end] = { shown: [], active: -1 };
+  const input = $("route-" + end);
+  input.setAttribute("aria-expanded", "false");
+  input.removeAttribute("aria-activedescendant");
+}
+function setActivePlace(end, i) {
+  placeBox[end].active = i;
+  document.querySelectorAll("#route-" + end + "-list .search-option").forEach((row, k) => {
+    row.classList.toggle("active", k === i);
+    row.setAttribute("aria-selected", String(k === i));
+  });
+  const input = $("route-" + end);
+  if (i >= 0) input.setAttribute("aria-activedescendant", "route-" + end + "-opt-" + i); else input.removeAttribute("aria-activedescendant");
+}
+function openPlaces(end) {
+  const items = placesFor(end);
+  closePlaces(end);
+  if (items.length === 0) return;
+  const list = $("route-" + end + "-list");
+  placeBox[end].shown = items;
+  items.forEach((p, i) => {
+    const parts = p.label.split(", "), row = el("li", "search-option");
+    row.id = "route-" + end + "-opt-" + i;
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", "false");
+    row.appendChild(el("span", "so-name", parts[0]));
+    if (parts.length > 1) row.appendChild(el("span", "so-sub", parts.slice(1).join(", ")));
+    row.addEventListener("mousedown", e => e.preventDefault());       // keep the cursor in the box, so the list does not close before the click lands
+    row.addEventListener("mousemove", () => { if (placeBox[end].active !== i) setActivePlace(end, i); });
+    row.addEventListener("click", () => choosePlace(end, p));
+    list.appendChild(row);
+  });
+  $("route-" + end + "-drop").hidden = false;
+  $("route-" + end).setAttribute("aria-expanded", "true");
+}
+function choosePlace(end, p) {               // a recent place becomes the start or the end at once: no new address search
+  closePlaces(end);
+  $("route-" + end).value = p.label;
+  plan.ends[end] = { query: p.label, lat: Number(p.lat), lon: Number(p.lon), label: p.label, full: p.full || "", others: [] };
+  updateMatch(end);
+  drawPins();
+  if (bothFilled()) findRoutes(); else $("route-" + (end === "from" ? "to" : "from")).focus();
+}
+
+// ---------- 6. the button: find the places, ask for routes, count, draw ----------
+async function findRoutes() {
+  const token = ++plan.token;
+  clearTimeout(plan.rerun);
+  const texts = { from: $("route-from").value.trim(), to: $("route-to").value.trim() };
+  if (texts.from === "" || texts.to === "") { say("Type a start and an end first. The pin buttons let you pick them on the map.", true); return; }
+  stopPick();
+  closePlaces("from");
+  closePlaces("to");
+  setBusy(true, "Looking up the places...");
+  try {
+    for (const end of ["from", "to"]) {
+      const cur = plan.ends[end];
+      if (cur && cur.query === texts[end]) continue;                // already found (or a pin): no new search
+      const found = await geocode(texts[end]);
+      if (token !== plan.token) return;
+      if (found.length === 0) throw new RouteError("notfound", end);
+      plan.ends[end] = Object.assign({ query: texts[end], others: found.slice(1) }, found[0]);
+      updateMatch(end);
+      drawPins();
+    }
+    const a = plan.ends.from, b = plan.ends.to, gap = metresBetween(a, b);
+    if (gap < 30) throw new RouteError("same");
+    if (gap > ROUTE_MAX_KM * 1000) throw new RouteError("far");
+    setBusy(true, "Finding routes " + MODE_WORDS[plan.mode] + "...");
+    const got = await getRoutes(a, b, plan.mode, () => setBusy(true, "Looking for another way..."));
+    if (token !== plan.token) return;
+    const need = [...state.years].sort().filter(y => !pointData[y]);          // the stop files are needed to count (they load once)
+    if (need.length > 0) {
+      setBusy(true, "Loading the " + need.join(", ") + " stops to count them...");
+      await Promise.all(need.map(loadYear));
+      if (token !== plan.token) return;
+    }
+    countRoutes(got.routes);
+    const rest = got.routes.slice(1);                                         // the second route: the other route with the fewest stops in total
+    const second = rest.length === 0 ? null : rest.reduce((best, r) => routeStops(r).total < routeStops(best).total ? r : best, rest[0]);
+    const res = { mode: plan.mode, via: got.via, shown: second ? [got.routes[0], second] : [got.routes[0]], better: false };
+    plan.result = res;
+    drawRoute();
+    drawPins();
+    renderRoute();
+    showRouteInView();
+    rememberPlaces();
+    const words = res.shown.map((r, i) => "Route " + "AB"[i] + ": " + lengthText(r.dist) + ", " + minutesText(r.dur) + ", " + fmt(routeStops(r).total) + " patching stops");
+    say(res.shown.length === 1 ? "Only one route was found for this trip. The routing services did not offer a different way." : "", false);
+    $("route-live").textContent = "Found " + res.shown.length + (res.shown.length === 1 ? " route. " : " routes. ") + words.join(". ") + ".";
+  } catch (err) {
+    if (token !== plan.token) return;
+    plan.result = null;
+    drawRoute();
+    drawPins();
+    renderRoute();
+    const text = err instanceof RouteError ? routeErrorText(err) : null;
+    if (!text) console.error(err);
+    say(text || "Something went wrong while planning the route. Please try again.", true);
+  } finally {
+    if (token === plan.token) setBusy(false);
+  }
+}
+
+function clearRoute() {                      // the Clear button: fields, pins, lines and cards all go
+  plan.token++;
+  clearTimeout(plan.rerun);
+  plan.ends = { from: null, to: null };
+  plan.result = null;
+  $("route-from").value = "";
+  $("route-to").value = "";
+  stopPick();
+  setBusy(false);
+  say("");
+  updateMatch("from");
+  updateMatch("to");
+  drawRoute();
+  drawPins();
+  renderRoute();
+}
+function swapEnds() {
+  const a = $("route-from").value, b = $("route-to").value;
+  $("route-from").value = b;
+  $("route-to").value = a;
+  plan.ends = { from: plan.ends.to, to: plan.ends.from };
+  updateMatch("from");
+  updateMatch("to");
+  drawPins();
+  if (plan.result && bothFilled()) findRoutes();
+}
+function setMode(mode, giveFocus) {
+  plan.mode = mode;
+  document.querySelectorAll("#route-modes button").forEach(b => {
+    const on = b.dataset.mode === mode;
+    b.setAttribute("aria-checked", String(on));
+    b.tabIndex = on ? 0 : -1;
+    if (on && giveFocus) b.focus();
+  });
+  if (plan.result && bothFilled()) {         // a route is on show: ask again for the new way of travelling (a short wait, in case of several quick clicks)
+    clearTimeout(plan.rerun);
+    plan.rerun = setTimeout(findRoutes, 350);
+  }
+}
+
+function setupRoute() {
+  $("route-near").textContent = ROUTE_NEAR_M + " m";                  // the note under the cards always says the distance the code really uses
+  $("route-form").addEventListener("submit", e => { e.preventDefault(); findRoutes(); });
+  ["from", "to"].forEach(end => {
+    const input = $("route-" + end), field = input.closest(".field");
+    input.addEventListener("input", () => {                        // the words changed, so the place that was found no longer fits
+      const cur = plan.ends[end];
+      if (cur && cur.query !== input.value.trim()) { plan.ends[end] = null; updateMatch(end); drawPins(); }
+      openPlaces(end);                                             // recent places that match what is typed (nothing is sent anywhere)
+    });
+    input.addEventListener("focus", () => openPlaces(end));
+    input.addEventListener("click", () => { if ($("route-" + end + "-drop").hidden) openPlaces(end); });
+    input.addEventListener("keydown", e => {
+      const open = !$("route-" + end + "-drop").hidden, box = placeBox[end], n = box.shown.length;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (!open) openPlaces(end);
+        if (placeBox[end].shown.length === 0) return;
+        e.preventDefault();
+        const k = placeBox[end].shown.length;
+        setActivePlace(end, e.key === "ArrowDown" ? (placeBox[end].active < 0 ? 0 : (placeBox[end].active + 1) % k) : (placeBox[end].active <= 0 ? k - 1 : placeBox[end].active - 1));
+      } else if (e.key === "Enter" && open && box.active >= 0 && box.active < n) {
+        e.preventDefault();                                        // Enter on a highlighted place picks it; otherwise Enter finds the routes
+        choosePlace(end, box.shown[box.active]);
+      } else if (e.key === "Escape" && open) {
+        e.preventDefault();
+        closePlaces(end);
+      }
+    });
+    field.addEventListener("focusout", e => { if (!field.contains(e.relatedTarget)) closePlaces(end); });
+    field.querySelector(".search-head").addEventListener("mousedown", e => e.preventDefault());      // pressing Clear must not close the list first
+    field.querySelector(".route-forget").addEventListener("click", () => { forgetPlaces(); input.focus(); });
+  });
+  document.querySelectorAll(".route-pick").forEach(b => b.addEventListener("click", () => { if (plan.pick === b.dataset.end) stopPick(); else startPick(b.dataset.end); }));
+  $("route-banner-cancel").addEventListener("click", stopPick);
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && plan.pick) stopPick(); });
+  const modes = [...document.querySelectorAll("#route-modes button")];
+  modes.forEach((b, i) => {
+    b.addEventListener("click", () => setMode(b.dataset.mode, false));
+    b.addEventListener("keydown", e => {
+      const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+      if (step === 0) return;
+      e.preventDefault();
+      setMode(modes[(i + step + modes.length) % modes.length].dataset.mode, true);
+    });
+  });
+  $("route-swap").addEventListener("click", swapEnds);
+  $("route-clear").addEventListener("click", clearRoute);
+  $("route-see-map").addEventListener("click", showRouteInView);
+  $("explore-see-map").addEventListener("click", showMapInView);
+  $("route-jump").addEventListener("click", () => $("route-h").scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }));
+}
+
+// ============================================================
+// 12. START
 // ============================================================
 loadSettings();
 refreshPalette();
@@ -1798,6 +2566,7 @@ buildChips();
 setupSliders();
 setupSearch();
 setupHelp();
+setupRoute();
 updateZoomState();
 renderAll();
 start();

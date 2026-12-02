@@ -136,6 +136,9 @@ h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); font-weight: 800; }
 }
 .card h2 { font-size: 1.05rem; font-weight: 700; }
 .card h3 { font-size: 0.78rem; margin: 0 0 8px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 8px; }   /* a card title with a link at the right */
+.card-head h3 { margin: 0; }
+.card-head .linkbtn { flex: none; white-space: nowrap; }
 .explore h3, .route h3 { color: var(--rust); letter-spacing: 0.16em; }   /* the same colour and spacing as "Selected area" */
 .card .sub { margin: 2px 0 0; color: var(--muted); font-size: 0.88rem; }
 
@@ -294,7 +297,85 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .compare-table td { font-variant-numeric: tabular-nums; }
 .compare-table td.hi { font-weight: 800; }
 .compare-out .hint { margin-top: 8px; }
-.route-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* ---------- plan a route: the fields, the travel mode, the map banner and the two cream route cards ---------- */
+.route-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.route-input { position: relative; display: flex; gap: 8px; align-items: stretch; }
+.route-input input { flex: 1; min-width: 0; }
+.route-drop { right: 50px; z-index: 30; }                  /* the recent places list sits under the box and leaves the pin button free */
+.route-pick {
+  flex: none; width: 42px; padding: 0; display: grid; place-items: center; cursor: pointer;
+  background: var(--bg); color: var(--text); border: 1.5px solid var(--border); border-radius: 10px;
+}
+.route-pick:hover { border-color: var(--text); }
+.route-pick[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.route-pick svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.route-match { margin: 6px 0 0; font-size: 0.85rem; color: var(--muted); overflow-wrap: anywhere; }
+.route-match .linkbtn { font-size: 0.85rem; margin-left: 8px; }
+.route-others { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.route-others li + li { border-top: 1px solid var(--border); }
+.route-others button {
+  display: block; width: 100%; text-align: left; font: inherit; font-size: 0.88rem; padding: 8px 10px;
+  color: var(--text); background: var(--card); border: 0; cursor: pointer; overflow-wrap: anywhere;
+}
+.route-others button:hover { background: var(--bg); }
+.route-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 14px; }
+.route-modes { display: inline-flex; border: 1.5px solid var(--text); border-radius: 999px; overflow: hidden; }
+.route-modes button { font: inherit; font-weight: 500; padding: 6px 16px; color: var(--text); background: transparent; border: 0; cursor: pointer; }
+.route-modes button + button { border-left: 1.5px solid var(--text); }
+.route-modes button:hover { background: var(--bg); }
+.route-modes button[aria-checked="true"] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.route-modes button:focus-visible { outline-offset: -3px; }
+.route .btn:disabled { opacity: 0.6; cursor: progress; }
+.route .msg { margin-top: 14px; }
+
+.route-results { margin-top: 18px; }
+.route-results-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-weight: 700; }
+.route-results-head .linkbtn { flex: none; white-space: nowrap; }
+.route-note strong { color: var(--text); }                    /* the zoom-in line is bold and in the full text colour, so it stands out from the grey note */
+.route-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.route-card { background: var(--bg); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; min-width: 0; }   /* cream, so the cards stand out from the white Plan a route card */
+.rc-head { display: flex; align-items: center; gap: 10px; }
+.rc-key { flex: none; width: 38px; height: 14px; }
+.rc-key line { fill: none; }
+.rc-name { margin: 0; font-size: 1.15rem; font-weight: 800; letter-spacing: -0.01em; }
+.rc-time { margin-left: auto; font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rc-sub { margin: 4px 0 0; color: var(--muted); font-size: 0.92rem; }
+.rc-sub strong { font-weight: 700; }                       /* the label is bold but keeps the grey of the line */
+.rc-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.rc-label { margin: 0; color: var(--muted); font-size: 0.88rem; }
+.rc-big { margin: 2px 0 0; font-weight: 800; font-size: 2.1rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.rc-bar { display: flex; gap: 2px; height: 14px; margin-top: 12px; border-radius: 7px; overflow: hidden; background: var(--bg); }
+.rc-bar.is-empty { background: var(--border); }
+.rc-bar span { flex: var(--n) 1 0; min-width: 3px; background: var(--c); }
+.rc-years { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr)); gap: 6px; }
+.rc-year { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 0.85rem; }
+.rc-sw { flex: none; width: 9px; height: 9px; border-radius: 3px; background: var(--c); border: 1px solid var(--outline); }
+.rc-n { display: block; margin-top: 2px; font-weight: 800; font-size: 1.3rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.rc-wait { margin: 12px 0 0; color: var(--muted); font-size: 0.9rem; }
+.route-note { margin-top: 12px; }
+.route .route-privacy { margin-top: 14px; font-size: 0.82rem; }
+
+/* the little black dot (start) and black pin (end) on the map */
+.route-dot, .route-pin { background: none; border: 0; }
+.route-dot span { display: block; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; background: #14110F; border: 3px solid #fff; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4); }
+.route-pin svg { display: block; width: 30px; height: 40px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.4)); }
+
+/* on a phone the map is far above the cards: this button on the map jumps down to them */
+.route-jump {
+  position: absolute; z-index: 7; top: 60px; left: 54px; padding: 6px 12px; font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer;
+  color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 999px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+}
+@media (min-width: 1001px) { .route-jump { display: none; } }
+
+/* the strip on the map while the reader picks a start or an end */
+.route-banner {
+  position: absolute; z-index: 7; top: 60px; left: 54px; right: 62px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 12px; background: var(--ink); color: var(--on-ink); border-radius: 10px; font-size: 0.9rem; font-weight: 600;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+}
+.route-banner .linkbtn { color: inherit; flex: none; }
+.leaflet-container.is-picking, .leaflet-container.is-picking * { cursor: crosshair !important; }
 
 /* the "selected area" panel */
 .panel h2 { font-size: 1.35rem; font-weight: 800; }
@@ -363,6 +444,9 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .rank-gap { margin: 6px 0 0; color: var(--muted); font-size: 0.85rem; text-align: center; }
 .rank-slot { min-height: 5.8rem; margin-top: 4px; }          /* the same height whether it holds a hint, a note or the picked street */
 .rank-note { margin: 12px 0 0; color: var(--muted); font-size: 0.9rem; }
+.rank-link { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left;   /* a link that keeps the colour and size of the note around it */
+  text-decoration: underline; text-underline-offset: 3px; }
+.rank-link:hover { text-decoration-thickness: 2px; }
 
 /* ---------- map legend and popup ---------- */
 .legend {
@@ -396,4 +480,8 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
   .rank-row { grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr) 3.6rem; }
   .sliders input[type="range"] { width: 120px; }
   .route-fields { grid-template-columns: 1fr; }
+  .route-cards { grid-template-columns: 1fr; }
+  .rc-year { font-size: 0.8rem; gap: 4px; }
+  .rc-n { font-size: 1.2rem; }
+  .route-banner { left: 12px; right: 12px; top: 58px; }
 }

@@ -51,7 +51,7 @@
   <section class="intro">
     <p class="eyebrow">Map &amp; Statistics</p>
     <h1>Where Montréal patched its potholes</h1>
-    <p>Every pothole-patching stop the City recorded across Montréal's 19 boroughs, 2021 to 2025. Zoom in to see each stop. Click or search a street, or pick a borough, for its numbers by year and month. Plan a route to see the stops along it.</p>
+    <p>Every pothole-patching stop the City recorded across Montréal's 19 boroughs, 2021 to 2025. Zoom in to see each stop and click it. Click or search a street, or pick a borough, for its numbers by year and month. Plan a route to see the stops along it.</p>
   </section>
 
   <noscript><p class="msg alert">This map needs JavaScript. Please turn it on and reload the page.</p></noscript>
@@ -73,7 +73,7 @@
     </div>
   </section>
 
-  <!-- two rows, two columns: [selected area | map] on top, [explore | route planning] below, so every block lines up -->
+  <!-- two rows, two columns: [selected area | map] on top, [explore | plan a route] below, so every block lines up -->
   <div class="layout">
     <aside class="card panel" aria-labelledby="panel-title" aria-live="polite">
       <p class="eyebrow" id="panel-eyebrow">Selected area</p>
@@ -118,11 +118,17 @@
           <li><strong>Zoom in</strong> to see each patch stop as a dot.</li>
           <li><strong>Click a street</strong> or a dot to see its numbers.</li>
           <li><strong>Search</strong> a street or a borough above, or use the Explore box below.</li>
+          <li><strong>Plan a route</strong> in the box below the map to see the stops along it.</li>
           <li><strong>Years:</strong> switch them on or off with the buttons above the map.</li>
           <li><strong>Darker, thicker lines</strong> mean more patch stops.</li>
           <li><strong>Show whole area</strong> starts over.</li>
         </ul>
       </div>
+      <div class="route-banner" id="route-banner" hidden role="status">
+        <span id="route-banner-text"></span>
+        <button class="linkbtn" id="route-banner-cancel" type="button">Cancel</button>
+      </div>
+      <button class="route-jump" id="route-jump" type="button" hidden>Route numbers &darr;</button>
       <div id="map"></div>
       <p class="status" id="status" role="status"></p>
       <div class="map-loading" id="map-loading" role="status">
@@ -132,7 +138,10 @@
     </section>
 
     <section class="card explore" aria-labelledby="explore-h">
-      <h3 id="explore-h">Explore</h3>
+      <div class="card-head">
+        <h3 id="explore-h">Explore</h3>
+        <button class="linkbtn" id="explore-see-map" type="button">Show on map</button>
+      </div>
       <div class="field">
         <label for="borough">Borough</label>
         <select id="borough" disabled><option value="">Loading boroughs...</option></select>
@@ -147,17 +156,64 @@
 
     <section class="card route" aria-labelledby="route-h">
       <h3 id="route-h">Plan a route</h3>
-      <div class="route-fields">
-        <div class="field">
-          <label for="route-from">From</label>
-          <input id="route-from" type="text" disabled placeholder="Start of the trip">
+      <form class="route-form" id="route-form" novalidate onsubmit="return false">
+        <div class="route-fields">
+          <div class="field">
+            <label for="route-from">From</label>
+            <div class="route-input">
+              <input id="route-from" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="route-from-list" aria-autocomplete="list" placeholder="Start, for example Concordia University">
+              <button class="route-pick" type="button" data-end="from" aria-pressed="false" aria-label="Pick the start on the map" title="Pick on the map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg></button>
+              <div class="search-drop route-drop" id="route-from-drop" hidden>
+                <div class="search-head">
+                  <span>Recent places <small>(kept on this device)</small></span>
+                  <button class="linkbtn route-forget" type="button" aria-label="Clear recent places">Clear</button>
+                </div>
+                <ul class="search-results" id="route-from-list" role="listbox" aria-label="Recent places for the start"></ul>
+              </div>
+            </div>
+            <p class="route-match" id="route-from-match" hidden></p>
+            <ul class="route-others" id="route-from-others" hidden></ul>
+          </div>
+          <div class="field">
+            <label for="route-to">To</label>
+            <div class="route-input">
+              <input id="route-to" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="route-to-list" aria-autocomplete="list" placeholder="End, for example Jean-Talon Market">
+              <button class="route-pick" type="button" data-end="to" aria-pressed="false" aria-label="Pick the end on the map" title="Pick on the map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg></button>
+              <div class="search-drop route-drop" id="route-to-drop" hidden>
+                <div class="search-head">
+                  <span>Recent places <small>(kept on this device)</small></span>
+                  <button class="linkbtn route-forget" type="button" aria-label="Clear recent places">Clear</button>
+                </div>
+                <ul class="search-results" id="route-to-list" role="listbox" aria-label="Recent places for the end"></ul>
+              </div>
+            </div>
+            <p class="route-match" id="route-to-match" hidden></p>
+            <ul class="route-others" id="route-to-others" hidden></ul>
+          </div>
         </div>
-        <div class="field">
-          <label for="route-to">To</label>
-          <input id="route-to" type="text" disabled placeholder="End of the trip">
+        <div class="route-bar">
+          <div class="route-modes" id="route-modes" role="radiogroup" aria-label="How are you travelling?">
+            <button type="button" role="radio" aria-checked="true" data-mode="car" tabindex="0">Car</button>
+            <button type="button" role="radio" aria-checked="false" data-mode="bike" tabindex="-1">Bike</button>
+            <button type="button" role="radio" aria-checked="false" data-mode="foot" tabindex="-1">Walk</button>
+          </div>
+          <button class="btn btn-dark" id="route-go" type="submit">Find routes</button>
+          <button class="linkbtn" id="route-swap" type="button">Swap</button>
+          <button class="linkbtn" id="route-clear" type="button">Clear</button>
         </div>
+      </form>
+      <p class="msg" id="route-msg" hidden></p>
+      <p class="sr-only" id="route-live" role="status"></p>
+      <div class="route-results" id="route-results" hidden>
+        <div class="route-results-head">
+          <span>Patching stops along each route</span>
+          <button class="linkbtn" id="route-see-map" type="button">Show on map</button>
+        </div>
+        <p class="msg" id="route-lost" hidden></p>
+        <div class="route-cards" id="route-cards"></div>
+        <p class="hint route-note">A stop counts when it is within <span id="route-near">15 m</span> of the route. The counts follow the years switched on above the map. They show where the City patched in the past, not how the road is today. <strong>Map shows the patch points along the routes at street level.</strong></p>
       </div>
-      <p class="hint">Coming soon: pick a start and an end to see how many patch stops lie along the way.</p>
+      <p class="hint route-privacy">When you press Find routes, the places you typed go to OpenStreetMap's address search and the start and end points go to a free routing service. Your recent places are kept on this device only (Clear in the list removes them). Nothing goes to the City.</p>
     </section>
   </div>
 
@@ -186,7 +242,7 @@
     </div>
   </section>
 
-  <p class="foot">Data: City of Montréal open data, including the Géobase street network and the pavement surveys. Basemap: OpenFreeMap, &copy; OpenMapTiles, data from OpenStreetMap. A patch stop is one place where a City crew's mechanized patcher logged work. <a href="about.html">About the data and its limits</a></p>
+  <p class="foot">Data: City of Montréal open data, including the Géobase street network and the pavement surveys. Basemap: OpenFreeMap, &copy; OpenMapTiles, data from OpenStreetMap. Route planner: places found with Nominatim, routes from OSRM and Valhalla (free routing software), all using OpenStreetMap data. A patch stop is one place where a City crew's mechanized patcher logged work. <a href="about.html">About the data and its limits</a></p>
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
