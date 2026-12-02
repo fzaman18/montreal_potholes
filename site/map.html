@@ -51,7 +51,7 @@
   <section class="intro">
     <p class="eyebrow">Map &amp; Statistics</p>
     <h1>Where Montréal patched its potholes</h1>
-    <p>Every pothole-patching stop the City recorded across Montréal's 19 boroughs, 2021 to 2025. Zoom in to see each stop. Click a street, or pick a borough, to see its numbers by year and month in the panel and charts below.</p>
+    <p>Every pothole-patching stop the City recorded across Montréal's 19 boroughs, 2021 to 2025. Zoom in to see each stop. Click or search a street, or pick a borough, for its numbers by year and month. Plan a route to see the stops along it.</p>
   </section>
 
   <noscript><p class="msg alert">This map needs JavaScript. Please turn it on and reload the page.</p></noscript>
@@ -92,12 +92,37 @@
     </aside>
 
     <section class="mapwrap" aria-label="Map of pothole patching stops">
-      <!-- the search bar sits on top of the map, to the right of the zoom buttons (it is switched on in the next step) -->
+      <!-- the search bar sits on top of the map, to the right of the zoom buttons -->
       <form class="map-search" id="map-search" role="search" onsubmit="return false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>
-        <input id="map-search-input" type="search" autocomplete="off" disabled
-               placeholder="Search a street or a borough (coming soon)" aria-label="Search for a street or a borough">
+        <input id="map-search-input" type="search" autocomplete="off" spellcheck="false" disabled
+               role="combobox" aria-expanded="false" aria-controls="search-results" aria-autocomplete="list"
+               placeholder="Loading street names..." aria-label="Search for a street or a borough">
+        <button class="search-clear" id="search-clear" type="button" aria-label="Clear the search" hidden>&times;</button>
+        <div class="search-drop" id="search-drop" hidden>
+          <div class="search-head" id="search-head" hidden>
+            <span>Recent searches <small>(kept on this device)</small></span>
+            <button class="linkbtn" id="search-forget" type="button" aria-label="Clear recent searches">Clear</button>
+          </div>
+          <ul class="search-results" id="search-results" role="listbox" aria-label="Search results" hidden></ul>
+        </div>
+        <p class="sr-only" id="search-status" role="status"></p>
       </form>
+      <button class="map-help-btn" id="map-help-btn" type="button" aria-expanded="false" aria-controls="map-help" aria-label="How to use the map" title="How to use the map">?</button>
+      <div class="map-help" id="map-help" role="dialog" aria-labelledby="map-help-h" hidden>
+        <div class="mh-head">
+          <h3 id="map-help-h">How to use the map</h3>
+          <button class="mh-close" id="map-help-close" type="button" aria-label="Close">&times;</button>
+        </div>
+        <ul>
+          <li><strong>Zoom in</strong> to see each patch stop as a dot.</li>
+          <li><strong>Click a street</strong> or a dot to see its numbers.</li>
+          <li><strong>Search</strong> a street or a borough above, or use the Explore box below.</li>
+          <li><strong>Years:</strong> switch them on or off with the buttons above the map.</li>
+          <li><strong>Darker, thicker lines</strong> mean more patch stops.</li>
+          <li><strong>Show whole area</strong> starts over.</li>
+        </ul>
+      </div>
       <div id="map"></div>
       <p class="status" id="status" role="status"></p>
       <div class="map-loading" id="map-loading" role="status">
@@ -112,11 +137,16 @@
         <label for="borough">Borough</label>
         <select id="borough" disabled><option value="">Loading boroughs...</option></select>
       </div>
-      <p class="hint">Pick a borough to zoom to it. The numbers and charts follow.</p>
+      <p class="hint">Pick a borough to zoom to it. The numbers and charts follow. You can also search above the map.</p>
+      <div class="field compare-field">
+        <label for="compare">Compare with</label>
+        <select id="compare" disabled><option value="">Pick a borough first</option></select>
+      </div>
+      <div class="compare-out" id="compare-out" aria-live="polite"></div>
     </section>
 
     <section class="card route" aria-labelledby="route-h">
-      <h3 id="route-h">Route planning</h3>
+      <h3 id="route-h">Plan a route</h3>
       <div class="route-fields">
         <div class="field">
           <label for="route-from">From</label>

@@ -13,16 +13,18 @@
   --accent: #E2733C;      /* the orange */
   --on-accent: #262A2D;   /* text on orange stays dark: white on orange is too faint */
   --rust: #9A4A22;        /* small spaced-out labels above headings */
+  --link: var(--accent);  /* hyperlinks: the same orange as the bar on top and the pin */
+  --pick: #E2733C;        /* the line of the selected street: the brand orange, drawn under the dots */
   --ink: #262A2D;         /* dark buttons */
   --on-ink: #F5F2E9;
   --track-off: #CFC9B8;   /* a switch that is turned off */
 
   /* one colour per year (validated: colour-blind check, lightness band, normal-vision gap) */
   --c2021: #B33A3A;       /* brick red */
-  --c2022: #CC79A7;       /* pink */
+  --c2022: #E898C0;       /* light pink */
   --c2023: #009E73;       /* green */
   --c2024: #0072B2;       /* blue */
-  --c2025: #E69F00;       /* amber */
+  --c2025: #9467EE;       /* violet */
 
   /* street colours by number of patch stops: light tan = few, near-black brown = many.
      The lines also get thicker with the count (see STREET_WIDTHS in map.js), so the classes never rely on colour alone. */
@@ -49,9 +51,10 @@
   --on-ink: #1B1D21;
   --track-off: #4A4E56;
   --c2021: #C0392B;       /* the dark-mode year colours are their own validated set */
-  --c2022: #CC75BA;
+  --c2022: #D779BA;
   --c2024: #338CED;
-  --c2025: #D28E05;
+  --c2025: #9351BD;
+  --pick: #F08A4B;        /* a little lighter on the dark map, so it stays clear of the dark red dots */
   --s1: #736756;
   --s2: #978A78;
   --s3: #BDAF9D;
@@ -72,7 +75,7 @@ body {
   line-height: 1.5;
 }
 
-a { color: var(--text); text-underline-offset: 3px; }
+a { color: var(--link); text-underline-offset: 3px; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 .skip {
@@ -99,7 +102,7 @@ a { color: var(--text); text-underline-offset: 3px; }
 
 .nav { display: flex; gap: 6px 24px; flex-wrap: wrap; margin-left: auto; align-items: center; }
 .nav a {
-  text-decoration: none; padding: 6px 2px; font-weight: 500; font-size: 1.05rem;
+  color: var(--text); text-decoration: none; padding: 6px 2px; font-weight: 500; font-size: 1.05rem;
   border-bottom: 3px solid transparent;
 }
 .nav a:hover { border-bottom-color: var(--border); }
@@ -133,6 +136,7 @@ h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); font-weight: 800; }
 }
 .card h2 { font-size: 1.05rem; font-weight: 700; }
 .card h3 { font-size: 0.78rem; margin: 0 0 8px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+.explore h3, .route h3 { color: var(--rust); letter-spacing: 0.16em; }   /* the same colour and spacing as "Selected area" */
 .card .sub { margin: 2px 0 0; color: var(--muted); font-size: 0.88rem; }
 
 /* ---------- the four blocks: [selected area | map] above [explore | route planning] ---------- */
@@ -195,7 +199,7 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .btn-dark { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }   /* the opposite of the outlined buttons: "Show whole area" */
 .btn-dark:hover { background: var(--ink); opacity: 0.86; }
 .linkbtn {
-  font: inherit; font-size: 0.92rem; font-weight: 600; color: var(--text); background: none; border: 0;
+  font: inherit; font-size: 0.92rem; font-weight: 600; color: var(--link); background: none; border: 0;
   padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
 }
 .sliders { transition: opacity 0.2s; }
@@ -216,17 +220,58 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 
 /* the search bar on top of the map, to the right of the zoom buttons */
 .map-search {
-  position: absolute; z-index: 6; top: 10px; left: 54px; right: 10px; margin: 0;
-  display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 14px;
+  position: absolute; z-index: 7; top: 10px; left: 54px; right: 62px; margin: 0;
+  display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 8px 0 14px;
   background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
 }
 .map-search svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2.2; stroke-linecap: round; }
 .map-search input {
   flex: 1; min-width: 0; height: 100%; font: inherit; color: var(--text); background: transparent; border: 0; outline: 0;
+  -webkit-appearance: none; appearance: none;
 }
+.map-search input::-webkit-search-cancel-button, .map-search input::-webkit-search-decoration { -webkit-appearance: none; display: none; }
 .map-search input::placeholder { color: var(--muted); opacity: 1; }
 .map-search:focus-within { border-color: var(--text); }
 .map-search input:disabled { cursor: not-allowed; }
+.search-clear {
+  flex: none; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--muted);
+  font: inherit; font-size: 1.4rem; line-height: 1; cursor: pointer; display: grid; place-items: center;
+}
+.search-clear:hover { background: var(--bg); color: var(--text); }
+.search-clear[hidden] { display: none; }
+.search-drop {
+  position: absolute; left: 0; right: 0; top: calc(100% + 6px); padding: 4px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  max-height: min(60vh, 420px); overflow-y: auto;
+}
+.search-drop[hidden], .search-results[hidden], .search-head[hidden] { display: none; }
+.search-results { margin: 0; padding: 0; list-style: none; }
+.search-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px 4px; font-size: 0.85rem; font-weight: 700; }
+.search-head small { font-weight: 400; color: var(--muted); }
+.search-option { padding: 8px 10px; border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; }
+.search-option.active, .search-option:hover { background: var(--bg); }
+.search-option.active { outline: 2px solid var(--accent); outline-offset: -2px; }
+.so-name { font-weight: 600; }
+.so-sub { font-size: 0.85rem; color: var(--muted); }
+.search-empty { padding: 10px; font-size: 0.9rem; color: var(--muted); }
+.map-help-btn {
+  position: absolute; z-index: 7; top: 10px; right: 10px; width: 42px; height: 42px; border-radius: 50%;
+  background: var(--card); color: var(--text); border: 1px solid var(--border); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+  font: inherit; font-size: 1.15rem; font-weight: 800; cursor: pointer; display: grid; place-items: center;
+}
+.map-help-btn:hover, .map-help-btn[aria-expanded="true"] { border-color: var(--text); }
+.map-help {
+  position: absolute; z-index: 8; top: 60px; right: 10px; width: min(320px, calc(100% - 20px)); padding: 12px 16px 14px;
+  background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+.map-help[hidden] { display: none; }
+.mh-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.mh-head h3 { margin: 0; font-size: 1rem; font-weight: 800; }
+.mh-close { width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font: inherit; font-size: 1.4rem; line-height: 1; cursor: pointer; display: grid; place-items: center; }
+.mh-close:hover { background: var(--bg); color: var(--text); }
+.map-help ul { margin: 0; padding-left: 18px; font-size: 0.92rem; }
+.map-help li { margin: 5px 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 /* the explore block under the panel (the borough menu) and the route planning block under the map */
 .explore .hint { margin-top: 10px; }
@@ -238,6 +283,17 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .field select:disabled, .field input:disabled { opacity: 0.6; cursor: not-allowed; }
 .field input::placeholder { color: var(--muted); opacity: 1; }
 .route .hint { margin-top: 10px; }
+.compare-field { margin-top: 14px; }
+.compare-out:empty { display: none; }
+.compare-out { margin-top: 12px; }
+.compare-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.compare-table caption { text-align: left; font-weight: 600; margin-bottom: 6px; }
+.compare-table th, .compare-table td { text-align: left; padding: 6px 6px 6px 0; border-top: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.compare-table thead th { border-top: 0; font-weight: 700; }
+.compare-table tbody th { font-weight: 500; color: var(--muted); width: 34%; }
+.compare-table td { font-variant-numeric: tabular-nums; }
+.compare-table td.hi { font-weight: 800; }
+.compare-out .hint { margin-top: 8px; }
 .route-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
 /* the "selected area" panel */
@@ -323,8 +379,10 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .stop-popup .when { display: flex; align-items: center; margin-top: 4px; }
 .stop-popup .y { width: 12px; height: 12px; border-radius: 50%; background: var(--c); border: 1.5px solid var(--outline); margin-right: 8px; flex: none; }
 .stop-popup .small { font-size: 12px; color: var(--muted); }
+.leaflet-container .stop-popup a, .leaflet-control-attribution a { color: var(--link); }   /* Leaflet paints its own links blue */
 
 .foot { margin: 24px 0 0; font-size: 0.85rem; color: var(--muted); max-width: 90ch; }
+.foot a { font-weight: 600; }
 
 /* ---------- phones and narrow windows ---------- */
 @media (max-width: 1000px) {

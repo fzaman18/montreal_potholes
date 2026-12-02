@@ -22,6 +22,7 @@ const FADED = 0.22;                                  // opacity of streets outsi
 const PICK_PX = 16;                                  // how close a click must land to a street, in screen pixels ...
 const PICK_MIN_M = 10;                               // ... but never less than 10 m ...
 const PICK_MAX_M = 120;                              // ... and never more than 120 m on the ground
+const UNNAMED = /non[- ]?nomm/i;                   // "Voie Non-nommée" is not a real street name, so it is never ranked or searched
 const TOP_STREETS = 5;                               // how many streets the "most frequently patched" list shows
 const CHUNK = 2500;                                  // how many things to build before letting the page breathe
 const TAU = 2 * Math.PI;
@@ -46,7 +47,9 @@ function el(tag, className, text) {                  // a small helper: make an 
 const state = {
   years: new Set(YEARS),    // the years switched on
   pickedId: null,           // the street block that was clicked (null = none)
-  borough: null,            // the borough picked in the menu (null = whole Island)
+  street: null,             // a whole street found with the search bar (null = none)
+  borough: null,            // the borough picked in the menu or the search bar (null = whole Island)
+  compare: null,            // the second borough in "Compare with" (null = no comparison)
   theme: "light",
   size: 6,                  // dot radius in pixels
   opacity: 80               // dot opacity in percent
@@ -76,8 +79,8 @@ function refreshPalette() {
     year: {},
     street: [1, 2, 3, 4, 5].map(i => cssVar("--s" + i)),
     outline: cssVar("--outline"),
-    halo: cssVar("--text"),
-    accent: cssVar("--accent")
+    halo: cssVar("--text"),        // the outline of the picked street: dark (light mode) or cream (dark mode)
+    pick: cssVar("--pick")         // the centre of the picked street's line: orange (a little lighter in dark mode)
   };
   YEARS.forEach(y => { palette.year[y] = cssVar("--c" + y); });
 }
@@ -91,7 +94,7 @@ function applyTheme(theme) {
   refreshPalette();
   if (ready) {
     restyleStreets();
-    highlight(state.pickedId);
+    highlight();
     drawLegend();
     dotsOverlay.queue();         // the dot outline and the year colours change with the theme
     renderAll();
@@ -228,8 +231,8 @@ class CanvasOverlay {
 
 // Three layers on top of the basemap, in this order: streets, then dots, then the clicked street.
 map.createPane("streets").style.zIndex = 420;
-map.createPane("dots").style.zIndex = 450;
-map.createPane("picked").style.zIndex = 470;
+map.createPane("picked").style.zIndex = 440;                      // the orange line of the picked street...
+map.createPane("dots").style.zIndex = 450;                        // ...with the dots drawn over it
 const pickedLayer = L.layerGroup().addTo(map);                 // the clicked street (two ordinary Leaflet lines)
 const streetsOverlay = new CanvasOverlay("streets", (ctx, view) => drawStreets(ctx, view));
 const dotsOverlay = new CanvasOverlay("dots", (ctx, view) => drawDotsNow(ctx, view), () => updateDotStatus());
@@ -374,6 +377,7 @@ async function start() {
         file.fields.forEach((name, i) => { infoFields[name] = i; });
         buildIndex();
         fillBoroughMenu();
+        buildSearchIndex();
         restyleStreets();
         renderAll();
         prefetchPoints();
@@ -437,6 +441,324 @@ function fillBoroughMenu() {       // the 19 boroughs, in alphabetical order (se
 }
 
 // ============================================================
+// 4b. SEARCH BAR and COMPARE (both need street_info.json)
+// ============================================================
+const SEARCH_MAX = 8;                                   // rows in the result list
+// short ways people type a name, and what the City's files call it
+const ALIASES = { st: "saint", ste: "sainte", w: "ouest", west: "ouest", e: "est", east: "est", n: "nord", north: "nord", s: "sud", south: "sud", blvd: "boulevard" };
+const DIRECTION_LETTERS = new Set(["w", "e", "n", "s"]);   // one letter alone is not turned into a direction
+const SKIP_WORDS = new Set(["st", "street", "rd", "road"]);   // English words the City's names do not have: dropped if nothing matches with them
+
+const RECENT_KEY = "wth-recent-searches";                // the last searches the reader picked: on this device only, never sent anywhere
+const RECENT_MAX = 6;
+
+let searchItems = [];          // every borough and every named street, ready to search
+const searchLookup = new Map();   // "street|Rue Jarry|Anjou" -> its row, to turn a remembered search back into a row
+let chosenName = "";           // the name the box shows after a pick
+let searchShown = [];          // the rows the list shows right now
+let searchActive = -1;         // the row picked with the arrow keys (-1 = none)
+
+function plain(text) {         // "Rue Sainte-Catherine Est" -> "rue sainte catherine est": no accents, no punctuation
+  return text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function buildSearchIndex() {  // one row per borough, and one per street name inside a borough (all its blocks together)
+  searchItems = [];
+  info.boroughs.forEach((name, b) => {
+    if (name === "Other town" || !index.byBorough[b].bounds) return;
+    const text = plain(name);
+    searchItems.push({ kind: "borough", b: b, name: name, text: text, words: text.split(" "), stops: index.byBorough[b].byYear.reduce((a, n) => a + n, 0) });
+  });
+  const groups = new Map();
+  for (const key in info.streets) {
+    const id = Number(key);
+    if (!shapes.has(id)) continue;
+    const row = info.streets[key];
+    const name = row[infoFields.name], b = row[infoFields.borough];
+    if (!name || UNNAMED.test(name) || b === null || b === undefined || info.boroughs[b] === "Other town") continue;
+    const groupKey = b + "|" + name;
+    let group = groups.get(groupKey);
+    if (!group) {
+      const text = plain(name);
+      group = { kind: "street", b: b, name: name, text: text, words: text.split(" "), ids: [], stops: 0 };
+      groups.set(groupKey, group);
+    }
+    group.ids.push(id);
+    const perYear = totals.get(id);
+    if (perYear) group.stops += perYear.reduce((a, n) => a + n, 0);
+  }
+  groups.forEach(group => searchItems.push(group));
+  searchLookup.clear();
+  searchItems.forEach(item => searchLookup.set(recentKeyOf(item), item));
+  const input = $("map-search-input");
+  input.disabled = false;
+  input.placeholder = searchPlaceholder();
+}
+
+function searchPlaceholder() {   // on a narrow phone the bar is short, so the hint is too
+  return window.matchMedia("(max-width: 560px)").matches ? "Search a street" : "Search a street or a borough";
+}
+
+function recentKeyOf(item) { return item.kind + "|" + item.name + "|" + (item.kind === "street" ? info.boroughs[item.b] : ""); }
+
+function loadRecents() {       // a list of keys, newest first; anything unreadable counts as "no recent searches"
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT_KEY));
+    return Array.isArray(list) ? list.filter(k => typeof k === "string") : [];
+  } catch (err) { return []; }
+}
+function saveRecents(list) {
+  try {
+    if (list.length > 0) localStorage.setItem(RECENT_KEY, JSON.stringify(list)); else localStorage.removeItem(RECENT_KEY);
+  } catch (err) { /* a private window may refuse: then the search is simply not remembered */ }
+}
+function rememberSearch(item) {   // the newest pick goes first; picking the same one again does not add a second copy
+  const key = recentKeyOf(item);
+  saveRecents([key, ...loadRecents().filter(k => k !== key)].slice(0, RECENT_MAX));
+}
+function recentItems() { return loadRecents().map(k => searchLookup.get(k)).filter(Boolean); }   // a search whose street is no longer in the data is skipped
+
+function matchItems(tokens) {  // every word the reader typed must be the start of a word in the name
+  const found = [];
+  for (const item of searchItems) {
+    let ok = true;
+    for (const t of tokens) { if (!item.words.some(w => w.startsWith(t))) { ok = false; break; } }
+    if (ok) found.push(item);
+  }
+  // boroughs first, then the streets with the most stops
+  found.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "borough" ? -1 : 1) || b.stops - a.stops || a.name.localeCompare(b.name, "fr-CA"));
+  return found;
+}
+
+function searchFor(query) {
+  const typed = plain(query).split(" ").filter(Boolean);
+  if (typed.length === 0) return [];
+  const toToken = t => (typed.length === 1 && DIRECTION_LETTERS.has(t)) ? t : (ALIASES[t] || t);
+  let found = matchItems(typed.map(toToken));
+  if (found.length === 0) {                              // "Sherbrooke St" has no match, but "Sherbrooke" does
+    const kept = typed.filter(t => !SKIP_WORDS.has(t));
+    if (kept.length > 0 && kept.length < typed.length) found = matchItems(kept.map(toToken));
+  }
+  return found.slice(0, SEARCH_MAX);
+}
+
+function closeSearch() {
+  $("search-drop").hidden = true;
+  $("search-head").hidden = true;
+  const list = $("search-results");
+  list.hidden = true;
+  list.textContent = "";
+  searchShown = [];
+  searchActive = -1;
+  const input = $("map-search-input");
+  input.setAttribute("aria-expanded", "false");
+  input.removeAttribute("aria-activedescendant");
+}
+
+function setActiveResult(i) {
+  searchActive = i;
+  document.querySelectorAll("#search-results .search-option").forEach((row, k) => {
+    row.classList.toggle("active", k === i);
+    row.setAttribute("aria-selected", String(k === i));
+  });
+  const input = $("map-search-input");
+  if (i >= 0) input.setAttribute("aria-activedescendant", "search-opt-" + i); else input.removeAttribute("aria-activedescendant");
+}
+
+function openList(items, emptyText, isRecent) {   // fill the drop-down with rows and show it
+  const input = $("map-search-input"), list = $("search-results"), status = $("search-status");
+  closeSearch();
+  searchShown = items;
+  if (items.length === 0) {
+    const none = el("li", "search-empty", emptyText);
+    none.setAttribute("role", "presentation");
+    list.appendChild(none);
+    status.textContent = "No results";
+  } else {
+    items.forEach((item, i) => {
+      const row = el("li", "search-option");
+      row.id = "search-opt-" + i;
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", "false");
+      row.appendChild(el("span", "so-name", item.name));
+      row.appendChild(el("span", "so-sub", (item.kind === "borough" ? "Borough" : boroughName(item.b)) + " | " + fmt(item.stops) + " stops, all years"));
+      row.addEventListener("mousedown", e => e.preventDefault());      // keep the cursor in the box, so the list does not close before the click lands
+      row.addEventListener("mousemove", () => { if (searchActive !== i) setActiveResult(i); });
+      row.addEventListener("click", () => chooseResult(item));
+      list.appendChild(row);
+    });
+    status.textContent = items.length + (items.length === 1 ? (isRecent ? " recent search" : " result") : (isRecent ? " recent searches" : " results")) + ". Use the up and down arrow keys, then Enter.";
+  }
+  $("search-head").hidden = !isRecent;
+  $("search-drop").hidden = false;
+  list.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+}
+
+function renderSearchResults() {   // what the reader typed
+  const query = $("map-search-input").value.trim();
+  if (query === "" || searchItems.length === 0) { closeSearch(); $("search-status").textContent = ""; return; }
+  openList(searchFor(query), "Nothing found. Try the first letters of a name, like \"sherb\". Separate towns on the Island, such as Westmount, are not in the City's data.", false);
+}
+
+function showRecents() {           // the box is empty (or still shows the last pick): offer the searches picked before
+  const items = recentItems();
+  if (items.length === 0) { closeSearch(); return; }
+  openList(items, "", true);
+}
+
+function boxIsIdle() { const v = $("map-search-input").value.trim(); return v === "" || v === chosenName; }
+
+function forgetSearches() {        // the "Clear" button: empties the memory
+  saveRecents([]);
+  closeSearch();
+  $("search-status").textContent = "Recent searches cleared.";
+}
+
+function updateClearButton() { $("search-clear").hidden = $("map-search-input").value === ""; }
+
+function clearSearchBox() {    // empty the box (the map selection stays as it is)
+  $("map-search-input").value = "";
+  chosenName = "";
+  $("search-status").textContent = "";
+  updateClearButton();
+  closeSearch();
+}
+
+function releaseStreet() {     // let go of a street that came from the search: its line goes, and the numbers go back to the borough or the Island
+  if (!state.street) return;
+  state.street = null;
+  highlight();
+  renderAll();
+}
+
+function clearSearch() {       // the x button, the second Escape, or deleting all the text
+  clearSearchBox();
+  releaseStreet();
+}
+
+function chooseResult(item) {
+  closeSearch();
+  rememberSearch(item);
+  if (item.kind === "borough") selectBorough(item.b, true);
+  else selectNamedStreet(item);
+  $("map-search-input").value = item.name;                 // the box shows what is selected
+  chosenName = item.name;
+  updateClearButton();
+  $("search-status").textContent = "Showing " + item.name + (item.kind === "street" ? ", " + boroughName(item.b) : "") + ".";
+}
+
+function setupSearch() {
+  const input = $("map-search-input"), form = $("map-search");
+  input.addEventListener("input", () => {
+    updateClearButton();
+    if (input.value.trim() === "") { releaseStreet(); showRecents(); } else renderSearchResults();
+  });
+  input.addEventListener("focus", () => { if (!input.disabled && boxIsIdle()) showRecents(); });
+  input.addEventListener("click", () => { if (!input.disabled && boxIsIdle() && $("search-drop").hidden) showRecents(); });
+  input.addEventListener("keydown", e => {
+    const open = !$("search-results").hidden;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!open) { if (boxIsIdle()) showRecents(); else renderSearchResults(); }
+      if (searchShown.length === 0) return;
+      e.preventDefault();
+      const n = searchShown.length;
+      if (e.key === "ArrowDown") setActiveResult(searchActive < 0 ? 0 : (searchActive + 1) % n);
+      else setActiveResult(searchActive <= 0 ? n - 1 : searchActive - 1);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (open && searchShown.length > 0) chooseResult(searchShown[searchActive >= 0 ? searchActive : 0]);
+    } else if (e.key === "Escape") {
+      e.preventDefault();                          // Chrome would empty a search box by itself on Escape; here the first press only closes the list
+      if (open) closeSearch(); else if (input.value !== "") clearSearch();
+    }
+  });
+  $("search-clear").addEventListener("click", () => { clearSearch(); input.focus(); });
+  $("search-forget").addEventListener("click", () => { forgetSearches(); input.focus(); });
+  form.addEventListener("focusout", e => { if (!form.contains(e.relatedTarget)) closeSearch(); });
+  window.addEventListener("resize", () => { if (!input.disabled) input.placeholder = searchPlaceholder(); });
+}
+
+function setupHelp() {           // the "?" button: a short box that says how to use the map
+  const button = $("map-help-btn"), box = $("map-help");
+  const setHelp = (on, giveFocus) => {
+    box.hidden = !on;
+    button.setAttribute("aria-expanded", String(on));
+    if (on) $("map-help-close").focus(); else if (giveFocus) button.focus();
+  };
+  button.addEventListener("click", () => setHelp(box.hidden, true));
+  $("map-help-close").addEventListener("click", () => setHelp(false, true));
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !box.hidden) setHelp(false, true); });
+  document.addEventListener("pointerdown", e => { if (!box.hidden && !box.contains(e.target) && !button.contains(e.target)) setHelp(false, false); });
+}
+
+function fillCompareMenu() {   // "Compare with": every borough except the one picked. It waits until a borough is picked.
+  const menu = $("compare");
+  menu.textContent = "";
+  if (state.borough === null || !info) {
+    state.compare = null;
+    const only = el("option", "", "Pick a borough first");
+    only.value = "";
+    menu.appendChild(only);
+    menu.disabled = true;
+    return;
+  }
+  const first = el("option", "", "No comparison");
+  first.value = "";
+  menu.appendChild(first);
+  info.boroughs
+    .map((name, i) => ({ name: name, i: i }))
+    .filter(b => b.name !== "Other town" && b.i !== state.borough && index.byBorough[b.i].bounds)
+    .sort((a, b) => a.name.localeCompare(b.name, "fr-CA"))
+    .forEach(b => { const option = el("option", "", b.name); option.value = String(b.i); menu.appendChild(option); });
+  if (state.compare === state.borough) state.compare = null;
+  menu.value = state.compare === null ? "" : String(state.compare);
+  menu.disabled = false;
+}
+
+function boroughFigures(b) {   // the numbers shown for one borough in the comparison (years switched on)
+  const entry = index.byBorough[b];
+  let stops = 0;
+  state.years.forEach(y => { stops += entry.byYear[y - YEARS[0]]; });
+  const km = entry.lengthM / 1000;
+  const ranked = rankStreets(b);
+  return { name: info.boroughs[b], stops: stops, km: km, perKm: km > 0 ? stops / km : 0, busiest: ranked.length > 0 ? ranked[0].name : "none" };
+}
+
+function perKmText(x) { return x < 10 ? x.toFixed(1) : fmt(Math.round(x)); }
+
+function renderCompare() {
+  const box = $("compare-out");
+  box.textContent = "";
+  if (!info || !index || state.borough === null || state.compare === null) return;
+  if (state.years.size === 0) { box.appendChild(el("p", "hint", "Switch on at least one year to compare.")); return; }
+  const a = boroughFigures(state.borough), b = boroughFigures(state.compare);
+  const table = el("table", "compare-table");
+  table.appendChild(el("caption", "", "Two boroughs side by side, " + yearsLabel()));
+  const head = el("tr");
+  [" ", a.name, b.name].forEach((text, i) => { const th = el("th", "", i === 0 ? "" : text); th.scope = "col"; if (i === 0) th.className = "blank"; head.appendChild(th); });
+  const thead = el("thead");
+  thead.appendChild(head);
+  table.appendChild(thead);
+  const body = el("tbody");
+  const addRow = (label, x, y, bold) => {
+    const tr = el("tr");
+    const th = el("th", "", label);
+    th.scope = "row";
+    const tdA = el("td", bold === "a" ? "hi" : "", x), tdB = el("td", bold === "b" ? "hi" : "", y);
+    tr.append(th, tdA, tdB);
+    body.appendChild(tr);
+  };
+  addRow("Patch stops", fmt(a.stops), fmt(b.stops), a.stops === b.stops ? "" : a.stops > b.stops ? "a" : "b");
+  addRow("Street length", fmt(Math.round(a.km)) + " km", fmt(Math.round(b.km)) + " km", "");
+  addRow("Stops per km of street", perKmText(a.perKm), perKmText(b.perKm), a.perKm === b.perKm ? "" : a.perKm > b.perKm ? "a" : "b");
+  addRow("Busiest street", a.busiest, b.busiest, "");
+  table.appendChild(body);
+  box.appendChild(table);
+  box.appendChild(el("p", "hint", "Both boroughs stay bright on the map. Stops per km is the fair way to compare boroughs of different sizes. The higher number is in bold."));
+}
+
+// ============================================================
 // 5. STREETS: colour AND thickness by patch stops in the years that are switched on
 // ============================================================
 function stopsFor(id) {
@@ -463,7 +785,7 @@ function restyleStreets() { streetsOverlay.queue(); }          // anything about
 let streetCode = new Int8Array(0);             // which of the ten groups each block belongs to (-1 = not drawn)
 function drawStreets(ctx, view) {
   const zoom = map.getZoom();
-  const fade = state.borough !== null && index !== null;      // a borough is picked: streets outside it turn faint
+  const fade = state.borough !== null && index !== null;      // a borough is picked: streets outside it (and outside the compared borough) turn faint
   const slots = [];
   state.years.forEach(y => slots.push(y - YEARS[0]));
   // the part of the flat map that is on screen
@@ -480,7 +802,7 @@ function drawStreets(ctx, view) {
     for (let k = 0; k < slots.length; k++) n += seg.years[slots[k]];
     const band = bandOf(n);
     if (band < 0) continue;                                    // no stops in the years shown
-    streetCode[i] = (fade && seg.borough !== state.borough ? 0 : 5) + band;
+    streetCode[i] = (fade && seg.borough !== state.borough && seg.borough !== state.compare ? 0 : 5) + band;   // the compared borough stays bright too
   }
 
   // pass 2: one stroke per group. Faint groups first, then thin classes, so the busiest blocks end up on top.
@@ -791,6 +1113,14 @@ function stackAt(d) {
   return dotsNear(d[0], d[1], 3).sort((a, b) => a[2] - b[2] || a[3] - b[3]);          // oldest first
 }
 
+// Keeps a pop-up clear of the search bar and the zoom buttons on top: if there is not enough room above the dot,
+// the map slides a little so the whole pop-up fits. A very tall pop-up on a short map scrolls inside itself.
+function popupFit() {
+  const box = map.getContainer().getBoundingClientRect(), bar = $("map-search").getBoundingClientRect();
+  const top = Math.max(76, Math.round(bar.bottom - box.top) + 12);
+  return { autoPanPaddingTopLeft: [12, top], autoPanPaddingBottomRight: [12, 12], maxHeight: Math.max(140, Math.round(box.height) - top - 70) };
+}
+
 function showDot(d) {
   const stack = stackAt(d);
   // build the popup with textContent, so nothing from the data is ever treated as HTML
@@ -811,7 +1141,7 @@ function showDot(d) {
   const linkLine = el("p", "small");
   linkLine.appendChild(link);
   box.append(el("p", "small", "A City crew's mechanized patcher logged each stop. One stop can cover several potholes, and the point is placed on the nearest street."), linkLine);
-  L.popup({ maxWidth: 260, offset: [0, -4] }).setLatLng([d[1], d[0]]).setContent(box).openOn(map);
+  L.popup(Object.assign({ maxWidth: 260, offset: [0, -4] }, popupFit())).setLatLng([d[1], d[0]]).setContent(box).openOn(map);
 }
 
 map.on("click", function (e) {
@@ -826,21 +1156,29 @@ map.on("click", function (e) {
     if (!dot) showNoStreet();
     return;
   }
+  if (dot && state.street) {                               // a dot on the searched street: its pop-up opens and the whole street stays selected
+    const owner = nearestStreet({ lat: dot[1], lng: dot[0] }, 60, false);   // the block that stop belongs to (the click may be nearer a cross street)
+    if (state.street.ids.includes(hit) || (owner !== null && state.street.ids.includes(owner))) return;
+  }
   if (dot) setTimeout(() => selectStreet(hit), 40);        // let the pop-up appear first, then update the numbers and charts
   else selectStreet(hit);
 });
 
-function highlight(id) {           // an orange line with a dark halo, on top of everything
+function highlight() {             // an orange line with a dark outline, under the dots: the picked block, or every block of the searched street
   pickedLayer.clearLayers();
-  if (id === null) return;
-  const path = latlngsOf(id);
+  let path = null;
+  if (state.pickedId !== null) path = latlngsOf(state.pickedId);
+  else if (state.street) path = state.street.ids.map(latlngsOf);
+  if (path === null) return;
   L.polyline(path, { pane: "picked", interactive: false, color: palette.halo, weight: 12, opacity: 0.9, lineCap: "round" }).addTo(pickedLayer);
-  L.polyline(path, { pane: "picked", interactive: false, color: palette.accent, weight: 6, opacity: 1, lineCap: "round" }).addTo(pickedLayer);
+  L.polyline(path, { pane: "picked", interactive: false, color: palette.pick, weight: 6, opacity: 1, lineCap: "round" }).addTo(pickedLayer);
 }
 
-async function selectStreet(id) {
+async function selectStreet(id) {  // one block, picked by clicking the map
   state.pickedId = id;
-  highlight(id);
+  state.street = null;
+  clearSearchBox();
+  highlight();
   renderAll();                     // the numbers show at once; the name follows when the details file has loaded
   if (!info) {
     await infoPromise;
@@ -848,29 +1186,69 @@ async function selectStreet(id) {
   }
 }
 
+function selectNamedStreet(item) { // a whole street, picked in the search bar. The Borough menu does not change.
+  let lengthM = 0;
+  const byYear = [0, 0, 0, 0, 0], withStops = [], box = [Infinity, Infinity, -Infinity, -Infinity];
+  item.ids.forEach(id => {
+    lengthM += info.streets[String(id)][infoFields.length_m] || 0;
+    const perYear = totals.get(id);
+    if (perYear) { withStops.push(id); perYear.forEach((n, slot) => { byYear[slot] += n; }); }
+    const flat = shapes.get(id);
+    for (let i = 0; i < flat.length; i += 2) {
+      if (flat[i] < box[1]) box[1] = flat[i];
+      if (flat[i] > box[3]) box[3] = flat[i];
+      if (flat[i + 1] < box[0]) box[0] = flat[i + 1];
+      if (flat[i + 1] > box[2]) box[2] = flat[i + 1];
+    }
+  });
+  state.street = { name: item.name, boroughIndex: item.b, ids: item.ids, withStops: withStops, byYear: byYear, lengthM: lengthM, bounds: L.latLngBounds([[box[0], box[1]], [box[2], box[3]]]) };
+  state.pickedId = null;
+  map.closePopup();
+  highlight();
+  map.fitBounds(state.street.bounds, { padding: [40, 40], maxZoom: 17 });
+  renderAll();
+}
+
 function showNoStreet() {
   state.pickedId = null;
-  highlight(null);
+  state.street = null;
+  clearSearchBox();
+  highlight();
   renderAll("No street within reach of that click. Zoom in and click on a street.");
 }
 
-function selectBorough(b) {        // the Borough menu: null = the whole Island
+function fitBoroughs() {           // zoom to the picked borough, and to the compared one as well when there is one
+  if (state.borough === null) { map.fitBounds(ISLAND); return; }
+  const boxes = [index.byBorough[state.borough].box];
+  if (state.compare !== null) boxes.push(index.byBorough[state.compare].box);
+  const low = k => Math.min(...boxes.map(b => b[k])), high = k => Math.max(...boxes.map(b => b[k]));
+  map.fitBounds(L.latLngBounds([[low(0), low(1)], [high(2), high(3)]]), { padding: [20, 20] });
+}
+
+function selectBorough(b, fromSearch) {   // the Borough menu or the search bar: null = the whole Island
   state.borough = b;
   state.pickedId = null;
-  highlight(null);
+  state.street = null;
+  if (!fromSearch) clearSearchBox();
+  highlight();
   map.closePopup();
   $("borough").value = b === null ? "" : String(b);
+  fillCompareMenu();
   restyleStreets();
-  if (b === null) map.fitBounds(ISLAND); else map.fitBounds(index.byBorough[b].bounds, { padding: [20, 20] });
+  fitBoroughs();
   renderAll();
 }
 
 function showWholeArea() {         // what the "Show whole area" button does: a full reset of the view
   state.pickedId = null;
+  state.street = null;
   state.borough = null;
-  highlight(null);
+  state.compare = null;
+  clearSearchBox();
+  highlight();
   map.closePopup();
   $("borough").value = "";
+  fillCompareMenu();
   restyleStreets();
   map.fitBounds(ISLAND);
   renderAll();
@@ -879,16 +1257,18 @@ function showWholeArea() {         // what the "Show whole area" button does: a 
 // ============================================================
 // 8. THE NUMBERS: what is selected, and totals for it
 // ============================================================
-function scopeKind() { return state.pickedId !== null ? "block" : state.borough !== null ? "borough" : "island"; }
+function scopeKind() { return state.pickedId !== null ? "block" : state.street ? "street" : state.borough !== null ? "borough" : "island"; }
 
 function idsInScope() {            // the blocks (with stops) that the numbers and charts are about
   if (state.pickedId !== null) return [state.pickedId];
+  if (state.street) return state.street.withStops;
   if (state.borough !== null && index) return index.byBorough[state.borough].withStops;
   return allIds;
 }
 
 function perYearInScope() {        // stops per year [2021, ..., 2025] for the selection (all years, switched on or not)
   if (state.pickedId !== null) return totals.get(state.pickedId) || [0, 0, 0, 0, 0];
+  if (state.street) return state.street.byYear;
   if (state.borough !== null && index) return index.byBorough[state.borough].byYear;
   return islandByYear;
 }
@@ -911,6 +1291,7 @@ function streetFacts(id) {         // null until street_info.json has loaded
 function scopeName() {
   const kind = scopeKind();
   if (kind === "block") { const facts = streetFacts(state.pickedId); return facts ? facts.name : "Street block " + state.pickedId; }
+  if (kind === "street") return state.street.name;
   if (kind === "borough") return info.boroughs[state.borough];
   return "Whole Island";
 }
@@ -963,7 +1344,7 @@ function rankStreets(boroughIndex) {
     if (n === 0) continue;
     const row = info.streets[String(ids[k])];
     const name = row && row[infoFields.name];
-    if (!name) continue;                                    // blocks without a name cannot be ranked
+    if (!name || UNNAMED.test(name)) continue;               // blocks without a real name cannot be ranked
     let group = groups.get(name);
     if (!group) { group = { name: name, total: 0, boroughs: new Map() }; groups.set(name, group); }
     group.total += n;
@@ -980,6 +1361,7 @@ function renderAll(message) {
   renderPanel(message);
   renderMonthly();
   renderRank();
+  renderCompare();
 }
 
 function addLine(box, text, label) {      // an optional label is shown in bold, the rest of the line stays as it is
@@ -1013,28 +1395,32 @@ function renderPanel(message) {
   const facts = kind === "block" ? streetFacts(picked) : null;
   const years = yearsLabel();
 
-  $("panel-eyebrow").textContent = kind === "block" ? "Selected street block" : kind === "borough" ? "Selected borough" : "Selected area";
+  const street = kind === "street" ? state.street : null;
+  $("panel-eyebrow").textContent = kind === "block" ? "Selected street block" : kind === "street" ? "Selected street" : kind === "borough" ? "Selected borough" : "Selected area";
   $("panel-title").textContent = scopeName();
   if (kind === "island") {
     $("panel-sub").textContent = "The 19 boroughs of the City of Montréal. Separate towns on the Island, such as Westmount, are not in the City's data.";
   } else if (kind === "borough") {
     const entry = index.byBorough[state.borough];
     $("panel-sub").textContent = "Borough of the City of Montréal | " + fmt(entry.ids.length) + " street blocks, " + fmt(Math.round(entry.lengthM / 1000)) + " km";
+  } else if (street) {
+    const size = street.lengthM >= 1000 ? (street.lengthM / 1000).toFixed(1) + " km" : Math.round(street.lengthM) + " m";
+    $("panel-sub").textContent = boroughName(street.boroughIndex) + " | " + fmt(street.ids.length) + (street.ids.length === 1 ? " block, " : " blocks, ") + size;
   } else if (facts) {
     $("panel-sub").textContent = (facts.borough === "Other town" ? "A separate town on the Island" : facts.borough) + " | block of " + fmt(facts.length) + " m";
   } else {
     $("panel-sub").textContent = "Loading the street details...";
   }
   $("panel-big").textContent = ready ? fmt(total) : "...";     // "..." until the street files have loaded
-  $("panel-big-label").textContent = "patch stops " + (kind === "block" ? "on this block" : kind === "borough" ? "on " + info.boroughs[state.borough] + " streets" : "on Island streets") + ", " + years;
+  $("panel-big-label").textContent = "patch stops " + (kind === "block" ? "on this block" : kind === "street" ? "on this street" : kind === "borough" ? "on " + info.boroughs[state.borough] + " streets" : "on Island streets") + ", " + years;
 
   const msg = $("panel-msg");
   if (message) {
     msg.className = "msg alert";
     msg.textContent = message;
-  } else if (kind === "block" && perYear.every(n => n === 0)) {
+  } else if ((kind === "block" || kind === "street") && perYear.every(n => n === 0)) {
     msg.className = "msg";
-    msg.textContent = "No patching stops were recorded on this block from 2021 to 2025. The City's file only covers mechanized patching by its road service, not the boroughs' own repairs, so this does not mean the road is in good condition.";
+    msg.textContent = "No patching stops were recorded on this " + (kind === "block" ? "block" : "street") + " from 2021 to 2025. The City's file only covers mechanized patching by its road service, not the boroughs' own repairs, so this does not mean the road is in good condition.";
   } else {
     msg.className = "msg";
     msg.textContent = "";
@@ -1048,6 +1434,18 @@ function renderPanel(message) {
   if (kind === "borough" && state.years.size > 0) {
     const entry = index.byBorough[state.borough];
     if (entry.lengthM > 0) addLine(box, "About " + fmt(Math.round(total / (entry.lengthM / 1000))) + " stops per km of street, " + years + ".");
+  }
+  if (street) {
+    if (street.lengthM > 0 && state.years.size > 0) {
+      addLine(box, "About " + fmt(Math.round(total / (street.lengthM / 1000))) + " stops per km of street, " + years + ".");
+    }
+    let weighted = 0, surveyed = 0, blocks = 0;               // average PCI of the surveyed blocks, each counted by its length
+    street.ids.forEach(id => {
+      const row = info.streets[String(id)];
+      if (row[infoFields.pci] !== null && row[infoFields.pci] !== undefined) { const len = row[infoFields.length_m] || 1; weighted += row[infoFields.pci] * len; surveyed += len; blocks++; }
+    });
+    if (blocks > 0) addLine(box, " PCI about " + Math.round(weighted / surveyed) + " out of 100 (average of " + blocks + (blocks === 1 ? " surveyed block" : " surveyed blocks") + "). PCI means Pavement Condition Index: 100 is best, 0 is worst.", "Pavement condition:");
+    else addLine(box, "No pavement score for this street. The City surveyed local streets in 2022 and main roads in 2024.");
   }
   if (facts) {
     if (facts.length > 0 && state.years.size > 0) {
@@ -1067,10 +1465,11 @@ function renderPanel(message) {
   const more = $("panel-more");
   more.textContent = "";
   more.hidden = true;
-  if (facts && info.boroughs[facts.boroughIndex] !== "Other town" && state.borough !== facts.boroughIndex && index && index.byBorough[facts.boroughIndex].bounds) {
-    const button = el("button", "linkbtn", "See the rest of " + facts.borough);
+  const linkBorough = street ? street.boroughIndex : facts ? facts.boroughIndex : null;
+  if (linkBorough !== null && info.boroughs[linkBorough] !== "Other town" && state.borough !== linkBorough && index && index.byBorough[linkBorough].bounds) {
+    const button = el("button", "linkbtn", "See the rest of " + info.boroughs[linkBorough]);
     button.type = "button";
-    button.addEventListener("click", () => selectBorough(facts.boroughIndex));
+    button.addEventListener("click", () => selectBorough(linkBorough));
     more.appendChild(button);
     more.hidden = false;
     more.style.margin = "12px 0 0";
@@ -1241,8 +1640,9 @@ function renderRank() {
   if (kind === "borough") boroughIndex = state.borough;
   if (kind === "block") {
     const facts = streetFacts(state.pickedId);
-    if (facts) { boroughIndex = facts.boroughIndex; mine = facts.name === "Unnamed street" ? null : facts.name; }
+    if (facts) { boroughIndex = facts.boroughIndex; mine = (facts.name === "Unnamed street" || UNNAMED.test(facts.name)) ? null : facts.name; }
   }
+  if (kind === "street") { boroughIndex = state.street.boroughIndex; mine = state.street.name; }
   const ranked = rankStreets(boroughIndex);
   const where = boroughIndex === null ? "Whole Island" : boroughName(boroughIndex);
   if (ranked.length === 0) {
@@ -1285,6 +1685,8 @@ function renderRank() {
     slot.appendChild(buildRow(ranked[myRank], myRank + 1));
   } else if (myRank >= 0) {                                 // it is one of the five: it is highlighted in place
     slot.appendChild(el("p", "rank-note", mine + " is one of these five (highlighted)."));
+  } else if (kind === "street") {
+    slot.appendChild(el("p", "rank-note", "This street has no patching stops in the years shown, so it is not ranked."));
   } else if (kind === "block") {
     slot.appendChild(el("p", "rank-note", "This block has no street name in the City's file, so it cannot be ranked."));
   } else {
@@ -1327,6 +1729,12 @@ $("btn-all-years").addEventListener("click", () => {      // years only: the map
 });
 $("btn-whole-area").addEventListener("click", showWholeArea);
 $("borough").addEventListener("change", e => selectBorough(e.target.value === "" ? null : Number(e.target.value)));
+$("compare").addEventListener("change", e => {
+  state.compare = e.target.value === "" ? null : Number(e.target.value);
+  restyleStreets();                // the compared borough turns bright (or faint again)
+  fitBoroughs();                   // and the map shows both
+  renderCompare();
+});
 $("theme-toggle").addEventListener("click", () => {
   applyTheme(state.theme === "dark" ? "light" : "dark");
   saveSettings();                  // only a choice the reader made is saved, not the automatic first guess
@@ -1388,6 +1796,8 @@ refreshPalette();
 applyTheme(state.theme);           // sets the moon/sun button and the colours
 buildChips();
 setupSliders();
+setupSearch();
+setupHelp();
 updateZoomState();
 renderAll();
 start();
