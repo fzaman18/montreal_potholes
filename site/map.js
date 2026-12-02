@@ -7,6 +7,7 @@
 //      for the whole Island, for one borough, or for the street block the reader clicks
 //   5. remembers display settings (theme, dot size, dot opacity) on this device only
 //   6. plans a route between two places and counts the patch stops along it (free services: Nominatim, OSRM, Valhalla)
+//   7. keeps what the reader saves (patch spots, street blocks, streets, routes) and where they left off, on this device only
 
 // ============================================================
 // 1. SETTINGS (the numbers you might want to change)
@@ -29,7 +30,8 @@ const CHUNK = 2500;                                  // how many things to build
 const TAU = 2 * Math.PI;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const SOURCE_URL = "https://donnees.montreal.ca/dataset/refection-de-chaussee-par-remplissage-mecanise-de-nid-de-poule";
-const STORAGE_KEY = "wth-settings";                  // the one thing this page saves in the browser
+const STORAGE_KEY = "wth-settings";                  // display settings: theme, dot size, dot opacity
+const LAST_KEY = "wth-last-visit";                   // where the reader left off (section 13)
 
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n).toLocaleString("en-CA");
@@ -53,7 +55,8 @@ const state = {
   compare: null,            // the second borough in "Compare with" (null = no comparison)
   theme: "light",
   size: 6,                  // dot radius in pixels
-  opacity: 80               // dot opacity in percent
+  opacity: 80,              // dot opacity in percent
+  savedOn: false            // the Saved layer (the reader's saved places drawn on the map): off when the page opens
 };
 
 // ============================================================
@@ -64,6 +67,7 @@ function loadSettings() {
   try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch (err) { saved = {}; }
   if (saved.size >= 2 && saved.size <= 12) state.size = Math.round(saved.size);
   if (saved.opacity >= 20 && saved.opacity <= 100) state.opacity = Math.round(saved.opacity);
+  if (lastVisit.data && lastVisit.data.years) state.years = new Set(lastVisit.data.years);
   // the small script in map.html has already set the theme on <html>
   state.theme = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
 }
@@ -81,7 +85,9 @@ function refreshPalette() {
     street: [1, 2, 3, 4, 5].map(i => cssVar("--s" + i)),
     outline: cssVar("--outline"),
     halo: cssVar("--text"),        // the outline of the picked street: dark (light mode) or cream (dark mode)
-    pick: cssVar("--pick")         // the centre of the picked street's line: orange (a little lighter in dark mode)
+    pick: cssVar("--pick"),        // the centre of the picked street's line: orange (a little lighter in dark mode)
+    saved: cssVar("--saved"),      // the gold of a saved block, street or route
+    savedCase: cssVar("--sv-case") // the edge around that gold: dark in light mode, cream in dark mode
   };
   YEARS.forEach(y => { palette.year[y] = cssVar("--c" + y); });
 }
@@ -93,6 +99,7 @@ function applyTheme(theme) {
   button.setAttribute("aria-pressed", String(theme === "dark"));
   button.setAttribute("aria-label", theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
   refreshPalette();
+  drawSavedLayer();              // the gold of the saved places is a theme colour too
   drawRoute();                   // the route lines and cards use the theme colours too
   renderRoute();
   if (ready) {
@@ -116,7 +123,10 @@ const map = L.map("map", {
   maxBounds: [[45.20, -74.30], [45.90, -73.10]],     // stops the reader panning away from Montréal
   maxBoundsViscosity: 0.7
 });
-map.fitBounds(ISLAND);
+const lastVisit = { data: readLastVisit(), ready: false, timer: 0 };      // where the reader left off (section 13)
+if (lastVisit.data && lastVisit.data.view) map.setView([lastVisit.data.view.lat, lastVisit.data.view.lng], lastVisit.data.view.zoom);
+else map.fitBounds(ISLAND);
+map.on("moveend", () => queueLastSave());
 // The map box can change height (the panel beside it grows when a street is picked), so tell Leaflet whenever its size changes.
 if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById("map"));
 
@@ -237,9 +247,12 @@ map.createPane("streets").style.zIndex = 420;
 map.createPane("picked").style.zIndex = 440;                      // the orange line of the picked street...
 map.createPane("route").style.zIndex = 445;                       // ...the orange route lines (solid and dashed)...
 map.createPane("dots").style.zIndex = 450;                        // ...with the dots drawn over both
+map.createPane("saved").style.zIndex = 430;                       // the gold line of a saved block or street: over the streets, under everything else
 const pickedLayer = L.layerGroup().addTo(map);                 // the clicked street (two ordinary Leaflet lines)
 const routeLayer = L.layerGroup().addTo(map);                  // the planned routes (two ordinary Leaflet lines each)
 const pinLayer = L.layerGroup().addTo(map);                    // the black start dot and the black end pin
+const savedLayer = L.layerGroup();                             // the saved places: only on the map while the Saved button is on
+const savedRenderer = L.svg({ pane: "saved" });                // the saved lines are SVG, so a whole street can be striped like construction tape (a pattern fill); the rest of the map is canvas
 const streetsOverlay = new CanvasOverlay("streets", (ctx, view) => drawStreets(ctx, view));
 const dotsOverlay = new CanvasOverlay("dots", (ctx, view) => drawDotsNow(ctx, view), () => updateDotStatus());
 
@@ -384,8 +397,12 @@ async function start() {
         buildIndex();
         fillBoroughMenu();
         buildSearchIndex();
+        restoreSelection();                       // the borough, comparison and street or block the reader had last time
         restyleStreets();
         renderAll();
+        drawSavedLayer();                         // saved streets can be drawn now that their names are known
+        applyHandoff();                           // an item the My Saves page asked to show
+        restoreTray();                            // Back from another page: the Saved box returns if it was open when the reader left
         prefetchPoints();
       })
       .catch(err => console.error(err));
@@ -1128,8 +1145,10 @@ function popupFit() {
   return { autoPanPaddingTopLeft: [12, top], autoPanPaddingBottomRight: [12, 12], maxHeight: Math.max(140, Math.round(box.height) - top - 70) };
 }
 
-function showDot(d) {
-  const stack = stackAt(d);
+function showDot(d) { openStopPopup(stackAt(d), d[1], d[0]); }
+
+// stack: the stops at one spot, [lon, lat, year, day of year], oldest first. Also used to open a saved spot.
+function openStopPopup(stack, lat, lon) {
   // build the popup with textContent, so nothing from the data is ever treated as HTML
   const box = el("div", "stop-popup");
   box.appendChild(el("strong", "", stack.length === 1 ? "Pothole patching stop" : stack.length + " patching stops at this spot"));
@@ -1141,6 +1160,9 @@ function showDot(d) {
     box.appendChild(line);
   });
   if (stack.length > 6) box.appendChild(el("p", "", "and " + (stack.length - 6) + " more"));
+  const keep = el("p", "keep");
+  keep.appendChild(spotButton(stack));                         // a star: keeps this spot in the Saved box
+  box.appendChild(keep);
   const link = el("a", "", "About this data");
   link.href = SOURCE_URL;
   link.target = "_blank";
@@ -1148,7 +1170,7 @@ function showDot(d) {
   const linkLine = el("p", "small");
   linkLine.appendChild(link);
   box.append(el("p", "small", "A City crew's mechanized patcher logged each stop. One stop can cover several potholes, and the point is placed on the nearest street."), linkLine);
-  L.popup(Object.assign({ maxWidth: 260, offset: [0, -4] }, popupFit())).setLatLng([d[1], d[0]]).setContent(box).openOn(map);
+  L.popup(Object.assign({ maxWidth: 260, offset: [0, -4] }, popupFit())).setLatLng([lat, lon]).setContent(box).openOn(map);
 }
 
 map.on("click", function (e) {
@@ -1194,7 +1216,7 @@ async function selectStreet(id) {  // one block, picked by clicking the map
   }
 }
 
-function selectNamedStreet(item) { // a whole street, picked in the search bar. The Borough menu does not change.
+function selectNamedStreet(item, keepView) { // a whole street, picked in the search bar. The Borough menu does not change. keepView: the map stays where it is.
   let lengthM = 0;
   const byYear = [0, 0, 0, 0, 0], withStops = [], box = [Infinity, Infinity, -Infinity, -Infinity];
   item.ids.forEach(id => {
@@ -1213,7 +1235,7 @@ function selectNamedStreet(item) { // a whole street, picked in the search bar. 
   state.pickedId = null;
   map.closePopup();
   highlight();
-  map.fitBounds(state.street.bounds, { padding: [40, 40], maxZoom: 17 });
+  if (!keepView) map.fitBounds(state.street.bounds, { padding: [40, 40], maxZoom: 17 });
   renderAll();
 }
 
@@ -1370,12 +1392,20 @@ function renderAll(message) {
   renderMonthly();
   renderRank();
   renderCompare();
+  queueLastSave();
 }
 
-function addLine(box, text, label) {      // an optional label is shown in bold, the rest of the line stays as it is
+function addLine(box, text, label, hot) {      // an optional label is shown in bold; the optional "hot" piece of the text (the real result) is shown in orange
   const p = el("p");
   if (label) p.appendChild(el("strong", "", label));
-  p.appendChild(document.createTextNode(text));
+  const at = hot ? text.indexOf(hot) : -1;
+  if (at < 0) {
+    p.appendChild(document.createTextNode(text));
+  } else {
+    p.appendChild(document.createTextNode(text.slice(0, at)));
+    p.appendChild(el("span", "hot", hot));
+    p.appendChild(document.createTextNode(text.slice(at + hot.length)));
+  }
   box.appendChild(p);
 }
 
@@ -1452,7 +1482,10 @@ function renderPanel(message) {
       const row = info.streets[String(id)];
       if (row[infoFields.pci] !== null && row[infoFields.pci] !== undefined) { const len = row[infoFields.length_m] || 1; weighted += row[infoFields.pci] * len; surveyed += len; blocks++; }
     });
-    if (blocks > 0) addLine(box, " PCI about " + Math.round(weighted / surveyed) + " out of 100 (average of " + blocks + (blocks === 1 ? " surveyed block" : " surveyed blocks") + "). PCI means Pavement Condition Index: 100 is best, 0 is worst.", "Pavement condition:");
+    if (blocks > 0) {
+      const result = "PCI about " + Math.round(weighted / surveyed) + " out of 100 (average of " + blocks + (blocks === 1 ? " surveyed block" : " surveyed blocks") + ").";
+      addLine(box, " " + result + " PCI means Pavement Condition Index: 100 is best, 0 is worst.", "Pavement condition:", result);
+    }
     else addLine(box, "No pavement score for this street. The City surveyed local streets in 2022 and main roads in 2024.");
   }
   if (facts) {
@@ -1460,9 +1493,11 @@ function renderPanel(message) {
       addLine(box, "About " + fmt(Math.round(total / (facts.length / 1000))) + " stops per km of street, " + years + ".");
     }
     if (facts.pci !== null && facts.pci !== undefined) {
-      addLine(box, " PCI " + facts.pci + " out of 100 (" + facts.pciYear + " survey). PCI means Pavement Condition Index: 100 is best, 0 is worst.", "Pavement condition:");
+      const pciResult = "PCI " + facts.pci + " out of 100 (" + facts.pciYear + " survey).";
+      addLine(box, " " + pciResult + " PCI means Pavement Condition Index: 100 is best, 0 is worst.", "Pavement condition:", pciResult);
       if (facts.iri !== null && facts.iri !== undefined) {
-        addLine(box, " " + facts.iri + ". Higher is rougher.", "Roughness (IRI):");
+        const iriResult = facts.iri + " m/km.";
+        addLine(box, " " + iriResult + " IRI means International Roughness Index: lower is smoother. Under 1.5 is good, 1.5 to 2.7 is acceptable, over 2.7 is rough (U.S. federal highway ranges).", "Roughness (IRI):", iriResult);
       }
     } else {
       addLine(box, "No pavement score for this block. The City surveyed local streets in 2022 and main roads in 2024.");
@@ -1489,6 +1524,7 @@ function renderPanel(message) {
       " stops were more than " + summary.cleaning.snap_limit_m + " m from any street, so they are left out.";
   }
   $("panel-note").textContent = note;
+  updatePanelSave();                         // the Save button for a picked block or street
 }
 
 // ---------- monthly chart: one stacked bar per month, one colour per year ----------
@@ -1723,7 +1759,7 @@ function buildChips() {            // one button per year
     const chip = el("button", "chip");
     chip.type = "button";
     chip.dataset.year = y;
-    chip.setAttribute("aria-pressed", "true");
+    chip.setAttribute("aria-pressed", String(state.years.has(y)));
     chip.append(el("span", "dot"), document.createTextNode(String(y)));
     chip.addEventListener("click", () => {
       const on = chip.getAttribute("aria-pressed") === "true";
@@ -1744,6 +1780,7 @@ $("btn-whole-area").addEventListener("click", showWholeArea);
 $("borough").addEventListener("change", e => selectBorough(e.target.value === "" ? null : Number(e.target.value)));
 $("compare").addEventListener("change", e => {
   state.compare = e.target.value === "" ? null : Number(e.target.value);
+  queueLastSave();
   restyleStreets();                // the compared borough turns bright (or faint again)
   fitBoroughs();                   // and the map shows both
   renderCompare();
@@ -1760,6 +1797,7 @@ $("monthly-toggle").addEventListener("click", () => {
   $("monthly-legend").hidden = showTable;
   $("monthly-table").hidden = !showTable;
   if (!showTable) renderMonthly();                        // the chart was hidden, so it could not measure its width
+  queueLastSave();
 });
 
 function setupSliders() {
@@ -2243,6 +2281,8 @@ function renderRoute() {
   const res = plan.result;
   $("route-results").hidden = res === null;
   $("route-jump").hidden = res === null;
+  updateRouteSave();                         // the heart: Save route
+  queueLastSave();
   if (res === null) return;
   const cards = $("route-cards");
   cards.textContent = "";
@@ -2254,6 +2294,7 @@ function renderRoute() {
 
 // ---------- 5. the start and the end: the words, the place found, other matches, a pin on the map ----------
 function updateMatch(end) {                  // the grey line under a field: what was found, and a way to see other matches
+  queueLastSave();
   const note = $("route-" + end + "-match"), list = $("route-" + end + "-others"), cur = plan.ends[end];
   note.textContent = "";
   list.textContent = "";
@@ -2492,6 +2533,7 @@ function swapEnds() {
 }
 function setMode(mode, giveFocus) {
   plan.mode = mode;
+  queueLastSave();
   document.querySelectorAll("#route-modes button").forEach(b => {
     const on = b.dataset.mode === mode;
     b.setAttribute("aria-checked", String(on));
@@ -2510,6 +2552,7 @@ function setupRoute() {
   ["from", "to"].forEach(end => {
     const input = $("route-" + end), field = input.closest(".field");
     input.addEventListener("input", () => {                        // the words changed, so the place that was found no longer fits
+      queueLastSave();
       const cur = plan.ends[end];
       if (cur && cur.query !== input.value.trim()) { plan.ends[end] = null; updateMatch(end); drawPins(); }
       openPlaces(end);                                             // recent places that match what is typed (nothing is sent anywhere)
@@ -2557,7 +2600,499 @@ function setupRoute() {
 }
 
 // ============================================================
-// 12. START
+// 12. SAVED: patch spots, street blocks, whole streets and routes the reader keeps (this device only, never sent anywhere)
+// The list, the cards and the symbols live in saved-store.js, because the My Saves page uses them too.
+// The Saved button above the map is a layer switch. Off when the page opens. When it is on, the saved places are drawn on the map
+// and a box shows the newest cards with a link to My Saves. The box has an X, closes when the layer goes off, and never opens on its own
+// (except that pressing the browser's Back button from another page brings it back if it was open when the reader left).
+// ============================================================
+const Saved = window.WTHSaved;
+const SAVED_MAX = Saved.MAX;                // the list never holds more than this
+const SAVED_RECENT = 4;                     // how many cards the box on the map page shows
+const TRAY_KEY = "wth-tray-open";            // in sessionStorage (this tab only): was the box open when the reader left this page?
+const SPOT_SAME_M = 4;                      // a saved spot and a stop closer than this are the same spot
+const SPOT_STACK_M = 3;                     // stops this close are one spot (the pop-up lists them together)
+const MODE_SHORT = Saved.MODES;
+let saved = [];                             // newest first
+let liveSpotButtons = [];                   // the Save buttons of the pop-up that is open (there is only one pop-up)
+let handoff = readHandoff();                // an item the My Saves page asked this page to show: map.html#saved=<id>
+let toastTimer = 0;
+
+const starIcon = on => Saved.icon("star", { on: on });
+function setSaveButton(button, icon, text) { button.textContent = ""; button.append(icon, document.createTextNode(" " + text)); }
+const cleanEnd = Saved.cleanEnd, validEnd = Saved.validEnd;
+function loadSaved() { saved = Saved.load(); }
+function persistSaved() { return Saved.persist(saved); }   // false when the browser refuses to keep it
+function isSaved(id) { return saved.some(s => s.id === id); }
+function findSpot(lat, lon) {               // a saved spot within a few metres of this place
+  const mLon = 111320 * Math.cos(lat * Math.PI / 180);
+  return saved.find(s => s.type === "point" && Math.hypot((s.lon - lon) * mLon, (s.lat - lat) * 111320) <= SPOT_SAME_M) || null;
+}
+function savedMessage(text) {               // a short note at the bottom of the screen, wherever the reader is scrolled to
+  const box = $("saved-toast");
+  clearTimeout(toastTimer);
+  box.textContent = "";
+  box.hidden = !text;
+  if (!text) return;
+  box.append(document.createTextNode(text + " "));
+  const link = el("a", "", "Open My Saves");
+  link.href = "saved.html";
+  box.appendChild(link);
+  toastTimer = setTimeout(() => { box.hidden = true; }, 9000);
+}
+
+// ---------- the layer: saved places drawn on the map ----------
+const markIcon = (kind, size, anchor) => L.divIcon({ className: "saved-mark", iconSize: size, iconAnchor: anchor, html: Saved.marks[kind] });
+const starMark = markIcon("star", [36, 42], [18, 18]);        // a dark badge with a gold star: a patch spot
+const roadMark = markIcon("road", [34, 34], [17, 17]);        // a road badge in the middle of a saved street block
+const ringMark = markIcon("ring", [28, 28], [14, 14]);        // the start of a saved route
+const flagMark = markIcon("flag", [34, 44], [7, 40]);         // the finish flag at the end of a saved route (its pole stands on the end)
+function ensureHazard() {                   // the stripes for a whole street: gold with slanted dark bands, defined once inside the saved layer's SVG
+  const root = savedRenderer._container;
+  if (!root || root.querySelector("#wth-hazard")) return;
+  const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+  defs.innerHTML = '<pattern id="wth-hazard" width="11" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><rect class="hz-gold" width="11" height="11"/><rect class="hz-ink" width="4.6" height="11"/></pattern>';
+  root.insertBefore(defs, root.firstChild);
+}
+function middleOf(path) {                   // the point halfway along a line (where the road badge of a block sits)
+  const flat = Array.isArray(path[0][0]) ? [].concat.apply([], path) : path;
+  const len = [0];
+  for (let i = 1; i < flat.length; i++) len.push(len[i - 1] + Math.hypot((flat[i][0] - flat[i - 1][0]) * M_LAT, (flat[i][1] - flat[i - 1][1]) * M_LON));
+  const half = len[len.length - 1] / 2;
+  let i = 1;
+  while (i < flat.length - 1 && len[i] < half) i++;
+  const t = len[i] === len[i - 1] ? 0 : (half - len[i - 1]) / (len[i] - len[i - 1]);
+  return [flat[i - 1][0] + (flat[i][0] - flat[i - 1][0]) * t, flat[i - 1][1] + (flat[i][1] - flat[i - 1][1]) * t];
+}
+function drawSavedLayer() {                 // spot: star badge. block: gold line with a road badge. street: striped line. route: gold line along the fastest route, a start ring and a finish flag.
+  savedLayer.clearLayers();
+  if (!state.savedOn) return;
+  const common = { pane: "saved", renderer: savedRenderer, interactive: false, lineCap: "round", lineJoin: "round" };
+  const line = (paths, fill, thin) => {     // a dark (or, on the dark map, cream) edge under the gold or striped centre
+    L.polyline(paths, Object.assign({ color: palette.savedCase, weight: thin ? 10 : 12, opacity: 1 }, common)).addTo(savedLayer);
+    L.polyline(paths, Object.assign({ color: fill, weight: thin ? 6 : 8, opacity: 1 }, common)).addTo(savedLayer);
+  };
+  const mark = (icon, latlng, text, item, offset) => L.marker(latlng, { icon: icon, title: text, alt: text, riseOnHover: true, zIndexOffset: offset || 0 }).on("click", () => openSaved(item)).addTo(savedLayer);
+  saved.forEach(item => {
+    const name = Saved.title(item);
+    if (item.type === "point") {
+      mark(starMark, [item.lat, item.lon], "Saved spot: " + name, item, 300);
+    } else if (item.type === "route") {
+      const ends = item.line ? [item.line[0], item.line[item.line.length - 1]] : [[item.from.lat, item.from.lon], [item.to.lat, item.to.lon]];
+      if (item.line) line(item.line, palette.saved, false);
+      mark(ringMark, ends[0], "Saved route, start: " + item.from.label, item, 200);
+      mark(flagMark, ends[1], "Saved route, end: " + item.to.label, item, 250);
+    } else if (item.type === "block") {
+      if (ready && shapes.has(item.block)) {
+        const path = latlngsOf(item.block);
+        line(path, palette.saved, false);
+        mark(roadMark, middleOf(path), "Saved street block: " + name, item, 150);
+      }
+    } else if (item.type === "street") {
+      const row = info ? searchLookup.get(item.id) : null;
+      if (row) line(row.ids.filter(id => shapes.has(id)).map(latlngsOf), "url(#wth-hazard)", false);
+    }
+  });
+  ensureHazard();
+}
+function setSavedLayer(on, opts) {          // opts.tray: also open the box (the reader pressed the button)
+  state.savedOn = on;
+  $("btn-saved").setAttribute("aria-pressed", String(on));
+  if (on) { if (!map.hasLayer(savedLayer)) map.addLayer(savedLayer); } else if (map.hasLayer(savedLayer)) map.removeLayer(savedLayer);
+  drawSavedLayer();
+  updatePanelSave();
+  if (on && opts && opts.tray) openTray(); else if (!on) closeTray(false);
+  queueLastSave();
+}
+function rememberTray(open) { try { sessionStorage.setItem(TRAY_KEY, open ? "1" : "0"); } catch (err) { /* storage is blocked: Back just will not bring the box back */ } }
+function cameBack() {                       // true when the reader got here with the browser's Back (or Forward) button
+  try { const n = performance.getEntriesByType("navigation")[0]; return !!n && n.type === "back_forward"; } catch (err) { return false; }
+}
+function restoreTray() {                    // Back from another page: the box is there again, if the layer is on and the box was open when the reader left
+  let was = false;
+  try { was = sessionStorage.getItem(TRAY_KEY) === "1"; } catch (err) { was = false; }
+  if (cameBack() && state.savedOn && was) openTray();
+}
+function openTray() {
+  fillTray();
+  $("saved").hidden = false;
+  rememberTray(true);
+  $("saved-live").textContent = "Saved places are on the map. A box shows your " + Math.min(SAVED_RECENT, saved.length) + " newest saves.";
+}
+function closeTray(giveFocus) {
+  $("saved").hidden = true;
+  rememberTray(false);
+  if (giveFocus) $("btn-saved").focus();
+}
+function fillTray() {                       // the newest few cards, then where to see them all
+  const grid = $("saved-grid"), recent = saved.slice(0, SAVED_RECENT), more = $("saved-more");
+  grid.textContent = "";
+  recent.forEach(item => grid.appendChild(Saved.card(item, { compact: true, onShow: openSaved, onRemove: it => removeSaved(it.id) })));
+  grid.hidden = recent.length === 0;
+  $("saved-empty").hidden = saved.length > 0;
+  more.textContent = "";
+  more.hidden = saved.length === 0;
+  if (saved.length === 0) return;
+  const link = el("a", "", saved.length > SAVED_RECENT ? "See them all in My Saves" : "Open My Saves");
+  link.href = "saved.html";
+  more.append(document.createTextNode(saved.length > SAVED_RECENT ? "Showing your " + SAVED_RECENT + " newest of " + saved.length + " saves. " : "That is everything you have saved. "), link, document.createTextNode(saved.length > SAVED_RECENT ? "." : " to browse your saves by type."));
+}
+function renderSaved() {                    // after any change to the list
+  $("saved-count").textContent = "(" + saved.length + ")";
+  if (!$("saved").hidden) fillTray();
+  drawSavedLayer();
+}
+
+// ---------- the Save buttons (they all show the same truth: saved or not) ----------
+function currentSavable() {                 // what the button in the Selected area box would save right now
+  const kind = scopeKind();
+  if (kind === "block") {
+    const facts = streetFacts(state.pickedId), t = totals.get(state.pickedId) || [0, 0, 0, 0, 0];
+    return { id: "b|" + state.pickedId, noun: "block", item: { type: "block", id: "b|" + state.pickedId, block: state.pickedId, name: facts ? facts.name : "", borough: facts ? facts.borough : "", length: facts ? Math.round(facts.length) : null, counts: t.slice() } };
+  }
+  if (kind === "street" && info) {
+    const borough = info.boroughs[state.street.boroughIndex], id = "street|" + state.street.name + "|" + borough;
+    return { id: id, noun: "street", item: { type: "street", id: id, name: state.street.name, borough: borough, length: Math.round(state.street.lengthM), counts: state.street.byYear.slice(), blocks: state.street.ids.length } };
+  }
+  return null;
+}
+function updatePanelSave() {
+  const row = $("panel-save-row"), cand = currentSavable();
+  row.hidden = cand === null;
+  if (cand === null) return;
+  const on = isSaved(cand.id);
+  setSaveButton($("panel-save"), starIcon(on), on ? "Saved. Press to remove" : "Save this " + cand.noun);
+  const link = $("panel-saved-street"), owner = cand.noun === "block" ? savedStreetOf(state.pickedId) : null;    // a block on a saved street: offer the whole street
+  link.hidden = owner === null;
+  link.textContent = "";
+  if (owner !== null) {
+    const words = el("span", "ss-text");
+    words.append(el("span", "ss-lead", "See saved street: "), el("strong", "ss-name", owner.item.name));
+    link.append(Saved.icon("street"), words);
+    link.title = "Select the whole of " + owner.item.name + " (" + owner.item.borough + ")";
+    link.dataset.id = owner.item.id;
+  }
+}
+function currentRoute() {                   // the trip on show, as one saved item (null when no route is on show)
+  const res = plan.result, a = plan.ends.from, b = plan.ends.to;
+  if (!res || !a || !b) return null;
+  const id = "r|" + a.lat.toFixed(4) + "," + a.lon.toFixed(4) + "|" + b.lat.toFixed(4) + "," + b.lon.toFixed(4) + "|" + plan.mode;
+  return { type: "route", id: id, mode: plan.mode, from: cleanEnd(a), to: cleanEnd(b) };
+}
+function simplifyLine(coords, maxPoints) {  // the same line with fewer points (Douglas-Peucker), so a saved route stays small. Returns [lat, lon] pairs, 5 decimals.
+  const pts = coords.map(c => [c[0], c[1]]);
+  const thin = tol => {
+    const n = pts.length, keep = new Uint8Array(n), stack = [[0, n - 1]];
+    keep[0] = keep[n - 1] = 1;
+    while (stack.length > 0) {
+      const ab = stack.pop(), a = ab[0], b = ab[1];
+      let far = -1, worst = tol;
+      const ax = pts[a][1] * M_LON, ay = pts[a][0] * M_LAT, bx = pts[b][1] * M_LON, by = pts[b][0] * M_LAT;
+      for (let i = a + 1; i < b; i++) {
+        const d = distToPiece(ax - pts[i][1] * M_LON, ay - pts[i][0] * M_LAT, bx - pts[i][1] * M_LON, by - pts[i][0] * M_LAT);
+        if (d > worst) { worst = d; far = i; }
+      }
+      if (far >= 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
+    }
+    return pts.filter((p, i) => keep[i] === 1);
+  };
+  let out = pts, tol = 1.5;
+  while (out.length > maxPoints && tol < 400) { out = thin(tol); tol *= 1.6; }
+  return out.map(p => [Number(p[0].toFixed(5)), Number(p[1].toFixed(5))]);
+}
+async function routeSnapshot(res) {         // what a saved route keeps: the fastest route's line, and each route's time, length and stops over all five years
+  let lost = false;
+  try { await Promise.all(YEARS.filter(y => !pointData[y]).map(y => loadYear(y))); } catch (err) { lost = true; }
+  if (YEARS.some(y => !pointData[y])) lost = true;               // a year that could not load would make the count too low, so no count is kept
+  const routes = res.shown.map(r => {
+    let stops = 0;
+    if (!lost) YEARS.forEach(y => { if (r.counts[y] === undefined) r.counts[y] = countAlong(r, y); stops += r.counts[y]; });
+    return { dur: Math.round(r.dur), dist: Math.round(r.dist), stops: lost ? null : stops };
+  });
+  return { routes: routes, line: simplifyLine(res.shown[0].coords, 140) };
+}
+function updateRouteSave() {
+  const item = currentRoute(), button = $("route-save");
+  button.hidden = item === null;
+  if (item === null) return;
+  const on = isSaved(item.id);
+  setSaveButton(button, starIcon(on), on ? "Saved. Remove" : "Save route");
+}
+function refreshSaveButtons() {
+  updatePanelSave();
+  updateRouteSave();
+  liveSpotButtons.forEach(b => b.repaint());
+}
+function afterSavedChange(text) {
+  const kept = persistSaved();
+  renderSaved();
+  refreshSaveButtons();
+  $("saved-live").textContent = text;
+  if (!kept) savedMessage("This browser is not letting the page keep saved items, so they will be gone when you close the page.");
+}
+function addSaved(item) {
+  if (saved.length >= SAVED_MAX) { savedMessage("The saved list is full (" + SAVED_MAX + " items). Remove one to make room."); return false; }
+  item.at = Date.now();                     // the day it was saved, shown on its card
+  saved.unshift(item);
+  afterSavedChange("Saved " + Saved.title(item) + ".");
+  return true;
+}
+function removeSaved(id) {
+  const item = saved.find(s => s.id === id);
+  if (!item) return;
+  const title = Saved.title(item);
+  saved = saved.filter(s => s.id !== id);
+  afterSavedChange("Removed " + title + " from saved.");
+}
+function toggleSaved(item) { if (isSaved(item.id)) removeSaved(item.id); else addSaved(item); }
+
+// ---------- a patch spot: the Save button inside the dot's pop-up ----------
+function hitsAt(lon, lat, maxM) {           // every stop of every year (switched on or not) within maxM of a place: [year, day, lon, lat], oldest first
+  const mLon = 111320 * Math.cos(lat * Math.PI / 180), dLon = maxM / mLon, dLat = maxM / 111320, out = [];
+  const cx0 = Math.floor((lon - dLon) / CELL), cx1 = Math.floor((lon + dLon) / CELL);
+  const cy0 = Math.floor((lat - dLat) / CELL), cy1 = Math.floor((lat + dLat) / CELL);
+  YEARS.forEach(y => {
+    const p = pointData[y];
+    if (!p) return;
+    for (let ix = cx0; ix <= cx1; ix++) for (let iy = cy0; iy <= cy1; iy++) {
+      const cell = p.cells.get(cellKey(ix, iy));
+      if (!cell) continue;
+      cell.forEach(i => { if (Math.hypot((p.lon[i] - lon) * mLon, (p.lat[i] - lat) * 111320) <= maxM) out.push([y, p.day[i], p.lon[i], p.lat[i]]); });
+    }
+  });
+  return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+async function makeSpot(stack) {            // the pop-up shows the years switched on; a saved spot keeps its whole history
+  await Promise.all(YEARS.filter(y => !pointData[y]).map(y => loadYear(y)));
+  let hits = hitsAt(stack[0][0], stack[0][1], SPOT_STACK_M);
+  if (hits.length === 0) hits = stack.map(s => [s[2], s[3], s[0], s[1]]);
+  const first = hits[0], lat = first[3], lon = first[2];
+  const near = nearestStreet({ lat: lat, lng: lon }, 60, false), facts = near !== null && near !== undefined ? streetFacts(near) : null;
+  return { type: "point", id: "p|" + lat.toFixed(5) + "," + lon.toFixed(5), lat: lat, lon: lon, hits: hits.slice(0, 60).map(h => [h[0], h[1]]), block: near, name: facts ? facts.name : "", borough: facts ? facts.borough : "" };
+}
+function spotButton(stack) {
+  const button = el("button", "save-spot");
+  button.type = "button";
+  const lat = stack[0][1], lon = stack[0][0];
+  button.repaint = () => { const on = findSpot(lat, lon) !== null; setSaveButton(button, starIcon(on), on ? "Saved. Press to remove" : "Save this spot"); };
+  button.addEventListener("click", async () => {
+    const have = findSpot(lat, lon);
+    if (have) { removeSaved(have.id); return; }
+    button.disabled = true;
+    try { addSaved(await makeSpot(stack)); } finally { button.disabled = false; }
+  });
+  button.repaint();
+  liveSpotButtons = [button];
+  return button;
+}
+
+// ---------- opening a saved item ----------
+function openRoute(item) {                  // the two places and the way of travelling go back into the planner, and the routes are found again
+  clearTimeout(plan.rerun);
+  stopPick();
+  [["from", item.from], ["to", item.to]].forEach(pair => {
+    const end = pair[0], e = pair[1];
+    $("route-" + end).value = e.query;
+    plan.ends[end] = { query: e.query, lat: e.lat, lon: e.lon, label: e.label, full: e.full, others: [], pinned: e.pinned };
+    updateMatch(end);
+  });
+  setMode(item.mode);
+  drawPins();
+  findRoutes();                             // when the routes arrive the page scrolls to them, as always
+}
+function pickBlockOfSpot(item) {            // the block a saved spot sits on turns orange, exactly as when the reader clicks that dot
+  if (!ready) return;
+  const own = item.block !== null && item.block !== undefined && shapes.has(item.block) ? item.block : nearestStreet({ lat: item.lat, lng: item.lon }, 60, false);
+  if (own === null || own === undefined) return;
+  if (state.street && state.street.ids.includes(own)) return;          // the whole street is already picked: it stays, as it does for a dot
+  selectStreet(own);
+}
+function openSaved(item) {
+  if (item.type === "route") { openRoute(item); return; }
+  if (item.type === "point") {
+    map.closePopup();
+    map.setView([item.lat, item.lon], Math.max(map.getZoom(), 18));
+    openStopPopup(item.hits.map(h => [item.lon, item.lat, h[0], h[1]]), item.lat, item.lon);
+    pickBlockOfSpot(item);
+    scrollToMap();
+    return;
+  }
+  if (!ready) { savedMessage("The streets are still loading. Try again in a moment."); return; }
+  if (item.type === "block") {
+    if (!shapes.has(item.block)) { savedMessage("That street block is not in the data any more."); return; }
+    selectStreet(item.block);
+    map.fitBounds(L.latLngBounds(latlngsOf(item.block)), { padding: [60, 60], maxZoom: 17 });
+    scrollToMap();
+    return;
+  }
+  const row = searchLookup.get(item.id);
+  if (!row) { savedMessage(info ? "That street is not in the data any more." : "The street names are still loading. Try again in a moment."); return; }
+  showStreetRow(row);
+  scrollToMap();
+}
+function showStreetRow(row) {               // the whole street: selected, named in the search bar, the map fitted to it
+  selectNamedStreet(row);
+  $("map-search-input").value = row.name;
+  chosenName = row.name;
+  updateClearButton();
+}
+function savedStreetOf(block) {             // a saved street that this block belongs to (only while the Saved layer is on), or null
+  if (!state.savedOn || !info || block === null) return null;
+  for (const item of saved) {
+    if (item.type !== "street") continue;
+    const row = searchLookup.get(item.id);
+    if (row && row.ids.includes(block)) return { item: item, row: row };
+  }
+  return null;
+}
+
+// ---------- from the My Saves page: "Show on map" arrives here as map.html#saved=<id> ----------
+function readHandoff() {
+  const m = /^#saved=(.+)$/.exec(location.hash);
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch (err) { return null; }
+}
+function applyHandoff() {                   // called once the street names have loaded (a block or a street needs them)
+  if (handoff === null) return;
+  const id = handoff;
+  handoff = null;
+  try { history.replaceState(null, "", location.pathname + location.search); } catch (err) { /* fine */ }
+  const item = saved.find(s => s.id === id);
+  if (!item) { savedMessage("That saved item is not in this browser's list any more."); return; }
+  setSavedLayer(true, { tray: false });     // the saved places show on the map, the box stays closed
+  openSaved(item);
+}
+
+function setupSaved() {
+  loadSaved();
+  if (!cameBack()) rememberTray(false);     // a fresh visit never inherits the box of an earlier one
+  $("panel-save").addEventListener("click", () => { const c = currentSavable(); if (c) toggleSaved(c.item); });
+  $("route-save").addEventListener("click", async () => {
+    const r = currentRoute();
+    if (!r) return;
+    if (isSaved(r.id)) { removeSaved(r.id); return; }
+    const res = plan.result, button = $("route-save");
+    button.disabled = true;                 // counting the stops along the routes for all five years takes a moment
+    try {
+      const snap = await routeSnapshot(res);
+      if (plan.result !== res) return;      // the reader planned another trip meanwhile: nothing is saved
+      addSaved(Object.assign(r, snap));
+    } finally { button.disabled = false; }
+  });
+  $("panel-saved-street").addEventListener("click", () => {
+    const owner = savedStreetOf(state.pickedId);
+    if (owner) showStreetRow(owner.row);
+  });
+  $("btn-saved").addEventListener("click", () => {
+    const on = !state.savedOn;
+    setSavedLayer(on, { tray: true });
+    if (!on) $("saved-live").textContent = "Saved places are off the map.";
+  });
+  $("saved-close").addEventListener("click", () => {
+    closeTray(true);
+    $("saved-live").textContent = "The saved box is closed. Your saved places stay on the map until you press Saved again.";
+  });
+  window.addEventListener("storage", e => { if (e.key === Saved.KEY) { loadSaved(); renderSaved(); refreshSaveButtons(); } });   // another tab changed the list
+  window.addEventListener("pageshow", e => { if (e.persisted) { loadSaved(); renderSaved(); refreshSaveButtons(); } });          // Back to a page the browser kept as it was: the list may have changed on My Saves meanwhile
+  renderSaved();
+}
+
+// ============================================================
+// 13. THE LAST VISIT: the page comes back as the reader left it (this device only, never sent anywhere)
+// What is kept: years, map position, borough, comparison, picked street or block, chart or table, and the route fields.
+// The routes themselves are not found again until the reader presses Find routes, so the page never contacts a service on its own.
+// ============================================================
+function readLastVisit() {                  // null when nothing usable is stored
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_KEY));
+    if (!v || typeof v !== "object") return null;
+    const out = { years: null, view: null, borough: null, compare: null, street: null, block: null, table: false, route: null, saved: false };
+    if (Array.isArray(v.years)) { const ys = v.years.filter(y => YEARS.includes(y)); if (ys.length > 0) out.years = ys; }   // an empty choice would show a blank map, so it is not brought back
+    const w = v.view;
+    if (w && isFinite(w.lat) && isFinite(w.lng) && isFinite(w.zoom) && w.lat > 45.2 && w.lat < 45.9 && w.lng > -74.3 && w.lng < -73.1 && w.zoom >= 9 && w.zoom <= 19) out.view = { lat: Number(w.lat), lng: Number(w.lng), zoom: Number(w.zoom) };
+    if (typeof v.borough === "string") out.borough = v.borough;
+    if (typeof v.compare === "string") out.compare = v.compare;
+    if (typeof v.street === "string") out.street = v.street;
+    if (Number.isInteger(v.block)) out.block = v.block;
+    out.table = v.table === true;
+    out.saved = v.saved === true;
+    if (v.route && typeof v.route === "object") out.route = v.route;
+    return out;
+  } catch (err) { return null; }
+}
+function endData(e) { return e ? { query: e.query, label: e.label, full: e.full || "", lat: e.lat, lon: e.lon, pinned: e.pinned === true } : null; }
+function atWholeView() {                    // true while the map shows the whole study area, as it does on a first visit
+  try {                                     // then no position is kept, so the next visit fits the whole Island to its own window size
+    const c = map.getCenter(), lat = (ISLAND[0][0] + ISLAND[1][0]) / 2, lng = (ISLAND[0][1] + ISLAND[1][1]) / 2;
+    return Math.abs(map.getZoom() - map.getBoundsZoom(ISLAND)) < 0.01 && Math.abs(c.lat - lat) < 0.02 && Math.abs(c.lng - lng) < 0.02;
+  } catch (err) { return false; }
+}
+function writeLastVisit() {
+  lastVisit.timer = 0;
+  try {
+    const c = map.getCenter();
+    localStorage.setItem(LAST_KEY, JSON.stringify({
+      years: [...state.years].sort(),
+      view: atWholeView() ? null : { lat: Number(c.lat.toFixed(5)), lng: Number(c.lng.toFixed(5)), zoom: map.getZoom() },
+      borough: state.borough === null ? null : info.boroughs[state.borough],
+      compare: state.compare === null ? null : info.boroughs[state.compare],
+      street: state.street ? "street|" + state.street.name + "|" + info.boroughs[state.street.boroughIndex] : null,
+      block: state.pickedId,
+      table: $("monthly-toggle").getAttribute("aria-pressed") === "true",
+      saved: state.savedOn,
+      route: { from: $("route-from").value.slice(0, 200), to: $("route-to").value.slice(0, 200), mode: plan.mode, fromEnd: endData(plan.ends.from), toEnd: endData(plan.ends.to) }
+    }));
+  } catch (err) { /* storage is blocked: the page works, it just forgets */ }
+}
+function queueLastSave() {                  // a short wait, so a burst of changes is written once. Nothing is written before the last visit has been brought back.
+  if (!lastVisit.ready) return;
+  clearTimeout(lastVisit.timer);
+  lastVisit.timer = setTimeout(writeLastVisit, 400);
+}
+function restoreSelection() {               // needs the street names: called once they have loaded
+  const last = lastVisit.data;
+  if (last) {
+    const b = last.borough === null ? -1 : info.boroughs.indexOf(last.borough);
+    if (b >= 0 && index.byBorough[b].bounds) {
+      state.borough = b;
+      $("borough").value = String(b);
+      fillCompareMenu();
+      const c = last.compare === null ? -1 : info.boroughs.indexOf(last.compare);
+      if (c >= 0 && c !== b && index.byBorough[c].bounds) { state.compare = c; fillCompareMenu(); }
+    }
+    const row = last.street === null ? null : searchLookup.get(last.street);
+    if (row) {
+      selectNamedStreet(row, true);         // true: the map keeps the position it was restored to
+      $("map-search-input").value = row.name;
+      chosenName = row.name;
+      updateClearButton();
+    } else if (last.block !== null && shapes.has(last.block)) {
+      state.pickedId = last.block;
+      highlight();
+    }
+    if (last.table) $("monthly-toggle").click();
+    if (last.saved) setSavedLayer(true, { tray: false });     // the saved places were on the map: they are again, but the box stays closed
+  }
+  lastVisit.ready = true;
+}
+function restoreRoute(r) {                  // the fields and the way of travelling come back; the routes wait for a press of Find routes
+  if (!r) return;
+  const mode = MODE_WORDS[r.mode] ? r.mode : "car";
+  if (mode !== plan.mode) setMode(mode);
+  ["from", "to"].forEach(end => {
+    const text = typeof r[end] === "string" ? r[end].slice(0, 200) : "", e = r[end + "End"];
+    $("route-" + end).value = text;
+    if (text !== "" && validEnd(e) && e.query === text) {
+      plan.ends[end] = { query: text, lat: Number(e.lat), lon: Number(e.lon), label: e.label, full: typeof e.full === "string" ? e.full : "", others: [], pinned: e.pinned === true };
+    }
+    updateMatch(end);
+  });
+  drawPins();
+  if (plan.ends.from && plan.ends.to) say("Your last trip is filled in. Press Find routes to see the routes again.");
+}
+
+// ============================================================
+// 14. START
 // ============================================================
 loadSettings();
 refreshPalette();
@@ -2567,6 +3102,9 @@ setupSliders();
 setupSearch();
 setupHelp();
 setupRoute();
+setupSaved();
+restoreRoute(lastVisit.data && lastVisit.data.route);
+window.addEventListener("pagehide", () => { rememberTray(!$("saved").hidden); if (lastVisit.ready) { clearTimeout(lastVisit.timer); writeLastVisit(); } });   // the last change is never lost on closing
 updateZoomState();
 renderAll();
 start();

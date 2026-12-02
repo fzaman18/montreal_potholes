@@ -37,7 +37,13 @@
     </a>
     <nav class="nav" aria-label="Main">
       <a href="index.html">Home</a>
-      <a href="map.html" aria-current="page">Map &amp; Statistics</a>
+      <div class="nav-item has-sub">
+        <a href="map.html" aria-current="page">Map &amp; Statistics</a>
+        <button class="sub-toggle" type="button" aria-expanded="false" aria-controls="sub-map" aria-label="More pages in Map &amp; Statistics"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg></button>
+        <ul class="subnav" id="sub-map">
+          <li><a class="sub-tile" href="saved.html"><span class="st-ico"><svg class="st-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.8l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.7l-5.9 3.1 1.2-6.5L2.5 9.7l6.6-.9z"/></svg></span><span class="st-text"><strong>My Saves</strong><small>Your saved spots, blocks, streets and routes</small></span><svg class="st-go" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 8h9M8.5 4l4 4-4 4"/></svg></a></li>
+        </ul>
+      </div>
       <a href="about.html">About</a>
     </nav>
     <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch to dark mode" aria-pressed="false">
@@ -51,7 +57,7 @@
   <section class="intro">
     <p class="eyebrow">Map &amp; Statistics</p>
     <h1>Where Montréal patched its potholes</h1>
-    <p>Every pothole-patching stop the City recorded across Montréal's 19 boroughs, 2021 to 2025. Zoom in to see each stop and click it. Click or search a street, or pick a borough, for its numbers by year and month. Plan a route to see the stops along it.</p>
+    <p>Every pothole-patching stop the City recorded across Montréal's 19 boroughs, 2021 to 2025. Zoom in to see each stop. Click or search a street, or pick a borough, for its numbers by year and month. Plan a route to see its stops. Star anything to save it.</p>
   </section>
 
   <noscript><p class="msg alert">This map needs JavaScript. Please turn it on and reload the page.</p></noscript>
@@ -62,6 +68,7 @@
       <span class="label" id="years-label">Years:</span>
       <div class="chips" id="chips" role="group" aria-labelledby="years-label"></div>
       <button class="btn" id="btn-all-years" type="button">Show all years</button>
+      <button class="btn toggle-btn" id="btn-saved" type="button" aria-pressed="false" aria-controls="saved"><svg class="save-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.7l-5.9 3.1 1.2-6.5L2.5 9.7l6.6-.9z"/></svg> Saved <span id="saved-count">(0)</span></button>
       <button class="btn btn-dark" id="btn-whole-area" type="button">Show whole area</button>
     </div>
     <div class="row sliders" id="sliders">
@@ -73,12 +80,24 @@
     </div>
   </section>
 
+  <!-- the Saved box: hidden until the reader turns the Saved button on. It shows the newest saves and leads to My Saves. -->
+  <section class="card saved-tray" id="saved" aria-labelledby="saved-h" hidden>
+    <div class="card-head">
+      <h3 id="saved-h">Saved: your newest saves</h3>
+      <button class="tray-close" id="saved-close" type="button" aria-label="Close the saved box">&times;</button>
+    </div>
+    <p class="saved-empty" id="saved-empty">Nothing saved yet. Click a patch point on the map, a street block, or a street from the search bar, then press <strong>Save</strong>. After planning a route, press <strong>Save route</strong>. <a href="saved.html">About My Saves</a></p>
+    <ul class="saved-grid" id="saved-grid"></ul>
+    <p class="saved-more" id="saved-more"></p>
+  </section>
+
   <!-- two rows, two columns: [selected area | map] on top, [explore | plan a route] below, so every block lines up -->
   <div class="layout">
     <aside class="card panel" aria-labelledby="panel-title" aria-live="polite">
       <p class="eyebrow" id="panel-eyebrow">Selected area</p>
       <h2 id="panel-title">Whole Island</h2>
       <p class="sub" id="panel-sub"></p>
+      <p class="panel-actions" id="panel-save-row" hidden><button class="btn save-btn" id="panel-save" type="button"></button><button class="btn save-btn" id="panel-saved-street" type="button" hidden></button></p>
       <div class="big-box">
         <p class="big" id="panel-big">...</p>
         <p class="big-label" id="panel-big-label"></p>
@@ -120,6 +139,7 @@
           <li><strong>Search</strong> a street or a borough above, or use the Explore box below.</li>
           <li><strong>Plan a route</strong> in the box below the map to see the stops along it.</li>
           <li><strong>Years:</strong> switch them on or off with the buttons above the map.</li>
+          <li><strong>Save</strong> a patch spot, a street block, a street or a route. Press <strong>Saved</strong> above the map to see your saves on it, or open <strong>My Saves</strong> from the menu under Map &amp; Statistics.</li>
           <li><strong>Darker, thicker lines</strong> mean more patch stops.</li>
           <li><strong>Show whole area</strong> starts over.</li>
         </ul>
@@ -207,16 +227,20 @@
       <div class="route-results" id="route-results" hidden>
         <div class="route-results-head">
           <span>Patching stops along each route</span>
-          <button class="linkbtn" id="route-see-map" type="button">Show on map</button>
+          <span class="rr-actions">
+            <button class="linkbtn save-link" id="route-save" type="button"></button>
+            <button class="linkbtn" id="route-see-map" type="button">Show on map</button>
+          </span>
         </div>
         <p class="msg" id="route-lost" hidden></p>
         <div class="route-cards" id="route-cards"></div>
-        <p class="hint route-note">A stop counts when it is within <span id="route-near">15 m</span> of the route. The counts follow the years switched on above the map. They show where the City patched in the past, not how the road is today. <strong>Map shows the patch points along the routes at street level.</strong></p>
+        <p class="hint route-note">A stop counts when it is within <span id="route-near">15 m</span> of the route. The counts follow the years switched on above the map. They show where the City patched in the past, not how the road is today. <strong>Zoom in on the map to street level to see the patch points along the routes.</strong></p>
       </div>
       <p class="hint route-privacy">When you press Find routes, the places you typed go to OpenStreetMap's address search and the start and end points go to a free routing service. Your recent places are kept on this device only (Clear in the list removes them). Nothing goes to the City.</p>
     </section>
   </div>
 
+  <!-- what the reader keeps: patch spots, street blocks, whole streets and routes (stored on this device only) -->
   <!-- the two dashboards under the map: they follow the years and the borough or street you pick -->
   <section class="glance" aria-labelledby="glance-h">
     <h2 id="glance-h">Patching activity at a glance</h2>
@@ -245,9 +269,14 @@
   <p class="foot">Data: City of Montréal open data, including the Géobase street network and the pavement surveys. Basemap: OpenFreeMap, &copy; OpenMapTiles, data from OpenStreetMap. Route planner: places found with Nominatim, routes from OSRM and Valhalla (free routing software), all using OpenStreetMap data. A patch stop is one place where a City crew's mechanized patcher logged work. <a href="about.html">About the data and its limits</a></p>
 </main>
 
+<div class="toast" id="saved-toast" role="status" hidden></div>
+<p class="sr-only" id="saved-live" role="status"></p>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
+<script src="saved-store.js"></script>
 <script src="map.js"></script>
+<script src="nav.js" defer></script>
 </body>
 </html>
