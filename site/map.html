@@ -41,7 +41,7 @@
         <a href="map.html" aria-current="page">Map &amp; Statistics</a>
         <button class="sub-toggle" type="button" aria-expanded="false" aria-controls="sub-map" aria-label="More pages in Map &amp; Statistics"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg></button>
         <ul class="subnav" id="sub-map">
-          <li><a class="sub-tile" href="saved.html"><span class="st-ico"><svg class="st-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.8l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.7l-5.9 3.1 1.2-6.5L2.5 9.7l6.6-.9z"/></svg></span><span class="st-text"><strong>My Saves</strong><small>Your saved spots, blocks, streets and routes</small></span><svg class="st-go" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 8h9M8.5 4l4 4-4 4"/></svg></a></li>
+          <li><a class="sub-tile" href="saved.html"><span class="st-ico"><svg class="st-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 2.8h11A1.5 1.5 0 0 1 19 4.3v16.9l-7-4.7-7 4.7V4.3a1.5 1.5 0 0 1 1.5-1.5z"/></svg></span><span class="st-text"><strong>My Saves</strong><small>Your saved spots, blocks, streets and routes</small></span><svg class="st-go" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 8h9M8.5 4l4 4-4 4"/></svg></a></li>
         </ul>
       </div>
       <a href="about.html">About</a>
@@ -57,7 +57,7 @@
   <section class="intro">
     <p class="eyebrow">Map &amp; Statistics</p>
     <h1>Where Montréal patched its potholes</h1>
-    <p>Every pothole-patching stop the City recorded across Montréal's 19 boroughs, 2021 to 2025. Zoom in to see each stop. Click or search a street, or pick a borough, for its numbers by year and month. Plan a route to see its stops. Star anything to save it.</p>
+    <p>Every pothole-patching stop the City recorded across Montréal's 19 boroughs, 2021 to 2025. Zoom in to see each stop. Click or search a street, or pick a borough, for its numbers by year and month. Plan a route to see its stops. Bookmark anything to save it.</p>
   </section>
 
   <noscript><p class="msg alert">This map needs JavaScript. Please turn it on and reload the page.</p></noscript>
@@ -68,8 +68,9 @@
       <span class="label" id="years-label">Years:</span>
       <div class="chips" id="chips" role="group" aria-labelledby="years-label"></div>
       <button class="btn" id="btn-all-years" type="button">Show all years</button>
-      <button class="btn toggle-btn" id="btn-saved" type="button" aria-pressed="false" aria-controls="saved"><svg class="save-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.7l-5.9 3.1 1.2-6.5L2.5 9.7l6.6-.9z"/></svg> Saved <span id="saved-count">(0)</span></button>
-      <button class="btn btn-dark" id="btn-whole-area" type="button">Show whole area</button>
+      <button class="btn toggle-btn" id="btn-saved" type="button" aria-pressed="false" aria-controls="saved" title="Show or hide your saved places on the map. A box of your newest saves opens with them."><svg class="save-ico ico-bookmark" viewBox="3.8 1.6 16.4 20.8" aria-hidden="true"><path d="M6.5 2.8h11A1.5 1.5 0 0 1 19 4.3v16.9l-7-4.7-7 4.7V4.3a1.5 1.5 0 0 1 1.5-1.5z"/></svg> Saved <span id="saved-count">(0)</span></button>
+      <button class="btn toggle-btn rp-toggle" id="btn-reported" type="button" aria-pressed="false" title="Potholes reported by readers. Anyone can add one." hidden><span id="reported-label">Reported</span> <span id="reported-count"></span></button>
+      <button class="btn btn-dark" id="btn-whole-area" type="button" title="Clear the selection and zoom out to the whole Island.">Show whole area</button>
     </div>
     <div class="row sliders" id="sliders">
       <label for="size">Point size <output id="size-out"></output></label>
@@ -97,7 +98,7 @@
       <p class="eyebrow" id="panel-eyebrow">Selected area</p>
       <h2 id="panel-title">Whole Island</h2>
       <p class="sub" id="panel-sub"></p>
-      <p class="panel-actions" id="panel-save-row" hidden><button class="btn save-btn" id="panel-save" type="button"></button><button class="btn save-btn" id="panel-saved-street" type="button" hidden></button></p>
+      <p class="panel-actions" id="panel-save-row" hidden><button class="linkbtn save-link" id="panel-save" type="button"></button><button class="linkbtn" id="panel-clear" type="button" title="Clear the selection. The map stays where it is." aria-label="Clear the selection and go back to the whole Island">Clear</button><button class="btn save-btn" id="panel-saved-street" type="button" hidden></button></p>
       <div class="big-box">
         <p class="big" id="panel-big">...</p>
         <p class="big-label" id="panel-big-label"></p>
@@ -106,7 +107,7 @@
       <h3 class="sect">Stops by year</h3>
       <div id="panel-years"></div>
       <div class="facts" id="panel-facts"></div>
-      <p id="panel-more" hidden></p>
+      <div class="panel-links" id="panel-more" hidden></div>
       <p class="note" id="panel-note"></p>
     </aside>
 
@@ -121,12 +122,13 @@
         <div class="search-drop" id="search-drop" hidden>
           <div class="search-head" id="search-head" hidden>
             <span>Recent searches <small>(kept on this device)</small></span>
-            <button class="linkbtn" id="search-forget" type="button" aria-label="Clear recent searches">Clear</button>
+            <button class="del-all" id="search-forget" type="button" aria-label="Delete all recent searches"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/><path d="M10 11v6M14 11v6"/></svg><span>Delete all</span></button>
           </div>
           <ul class="search-results" id="search-results" role="listbox" aria-label="Search results" hidden></ul>
         </div>
         <p class="sr-only" id="search-status" role="status"></p>
       </form>
+      <button class="map-report" id="btn-report" type="button" aria-pressed="false" aria-label="Report a pothole" title="Report a pothole" hidden><span class="rp-label">Report a pothole</span></button>
       <button class="map-help-btn" id="map-help-btn" type="button" aria-expanded="false" aria-controls="map-help" aria-label="How to use the map" title="How to use the map">?</button>
       <div class="map-help" id="map-help" role="dialog" aria-labelledby="map-help-h" hidden>
         <div class="mh-head">
@@ -140,13 +142,18 @@
           <li><strong>Plan a route</strong> in the box below the map to see the stops along it.</li>
           <li><strong>Years:</strong> switch them on or off with the buttons above the map.</li>
           <li><strong>Save</strong> a patch spot, a street block, a street or a route. Press <strong>Saved</strong> above the map to see your saves on it, or open <strong>My Saves</strong> from the menu under Map &amp; Statistics.</li>
-          <li><strong>Darker, thicker lines</strong> mean more patch stops.</li>
-          <li><strong>Show whole area</strong> starts over.</li>
+          <li id="help-reports" hidden><strong>Report a pothole</strong> (the orange button), then click its spot on the map and say how bad it is. <strong>Reported</strong> shows the ones readers found. Anyone can mark one patched or delete it.</li>
+          <li><strong>Darker, thicker lines</strong> mean more patch stops. <strong>Show whole area</strong> starts over.</li>
         </ul>
       </div>
       <div class="route-banner" id="route-banner" hidden role="status">
         <span id="route-banner-text"></span>
         <button class="linkbtn" id="route-banner-cancel" type="button">Cancel</button>
+      </div>
+      <div class="report-tip" id="report-banner" hidden role="status">
+        <button class="report-tip-x" id="report-banner-close" type="button" aria-label="Hide this tip (you can still report)" title="Hide this tip. You can still place your report.">&times;</button>
+        <p id="report-banner-text"></p>
+        <button class="linkbtn" id="report-banner-cancel" type="button">Cancel</button>
       </div>
       <button class="route-jump" id="route-jump" type="button" hidden>Route numbers &darr;</button>
       <div id="map"></div>
@@ -186,7 +193,7 @@
               <div class="search-drop route-drop" id="route-from-drop" hidden>
                 <div class="search-head">
                   <span>Recent places <small>(kept on this device)</small></span>
-                  <button class="linkbtn route-forget" type="button" aria-label="Clear recent places">Clear</button>
+                  <button class="del-all route-forget" type="button" aria-label="Delete all recent places"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/><path d="M10 11v6M14 11v6"/></svg><span>Delete all</span></button>
                 </div>
                 <ul class="search-results" id="route-from-list" role="listbox" aria-label="Recent places for the start"></ul>
               </div>
@@ -202,7 +209,7 @@
               <div class="search-drop route-drop" id="route-to-drop" hidden>
                 <div class="search-head">
                   <span>Recent places <small>(kept on this device)</small></span>
-                  <button class="linkbtn route-forget" type="button" aria-label="Clear recent places">Clear</button>
+                  <button class="del-all route-forget" type="button" aria-label="Delete all recent places"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/><path d="M10 11v6M14 11v6"/></svg><span>Delete all</span></button>
                 </div>
                 <ul class="search-results" id="route-to-list" role="listbox" aria-label="Recent places for the end"></ul>
               </div>
@@ -228,7 +235,14 @@
         <div class="route-results-head">
           <span>Patching stops along each route</span>
           <span class="rr-actions">
-            <button class="linkbtn save-link" id="route-save" type="button"></button>
+            <span class="save-menu" id="route-save-wrap">
+              <button class="linkbtn save-link" id="route-save" type="button" aria-controls="route-save-menu"></button>
+              <ul class="save-pop" id="route-save-menu" role="menu" aria-label="Which routes to save" hidden>
+                <li role="none"><button class="save-opt" id="route-save-a" role="menuitem" type="button" data-pick="A" tabindex="-1"></button></li>
+                <li role="none"><button class="save-opt" id="route-save-b" role="menuitem" type="button" data-pick="B" tabindex="-1"></button></li>
+                <li role="none"><button class="save-opt" id="route-save-ab" role="menuitem" type="button" data-pick="AB" tabindex="-1"></button></li>
+              </ul>
+            </span>
             <button class="linkbtn" id="route-see-map" type="button">Show on map</button>
           </span>
         </div>
@@ -236,7 +250,7 @@
         <div class="route-cards" id="route-cards"></div>
         <p class="hint route-note">A stop counts when it is within <span id="route-near">15 m</span> of the route. The counts follow the years switched on above the map. They show where the City patched in the past, not how the road is today. <strong>Zoom in on the map to street level to see the patch points along the routes.</strong></p>
       </div>
-      <p class="hint route-privacy">When you press Find routes, the places you typed go to OpenStreetMap's address search and the start and end points go to a free routing service. Your recent places are kept on this device only (Clear in the list removes them). Nothing goes to the City.</p>
+      <p class="hint route-privacy">When you press Find routes, the places you typed go to OpenStreetMap's address search and the start and end points go to a free routing service. Your recent places are kept on this device only (Delete all in the list, or the bin beside a place, removes them). Nothing goes to the City.</p>
     </section>
   </div>
 
@@ -259,7 +273,10 @@
       </article>
 
       <article class="card" aria-labelledby="rank-h">
-        <h2 id="rank-h">Most frequently patched streets</h2>
+        <div class="card-head rank-head">
+          <h2 id="rank-h">Most frequently patched streets</h2>
+          <button class="linkbtn" id="rank-see-map" type="button" hidden>Show on map</button>
+        </div>
         <p class="sub" id="rank-sub"></p>
         <div id="rank-list"></div>
       </article>
@@ -270,12 +287,26 @@
 </main>
 
 <div class="toast" id="saved-toast" role="status" hidden></div>
+<div class="toast" id="report-toast" role="status" hidden></div>
 <p class="sr-only" id="saved-live" role="status"></p>
+
+<dialog class="confirm" id="confirm-dialog" aria-labelledby="confirm-h" aria-describedby="confirm-p confirm-warn">
+  <div class="confirm-ico" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/><path d="M10 11v6M14 11v6"/></svg></div>
+  <h2 id="confirm-h"></h2>
+  <p id="confirm-p"></p>
+  <p class="confirm-warn" id="confirm-warn">This action cannot be undone.</p>
+  <div class="confirm-actions">
+    <button class="confirm-btn confirm-cancel" id="confirm-cancel" type="button" autofocus>Cancel</button>
+    <button class="confirm-btn confirm-go" id="confirm-go" type="button"></button>
+  </div>
+</dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"></script>
 <script src="saved-store.js"></script>
+<script src="firebase-config.js"></script>
+<script src="reports.js"></script>
 <script src="map.js"></script>
 <script src="nav.js" defer></script>
 </body>

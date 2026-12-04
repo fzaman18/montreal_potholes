@@ -15,6 +15,7 @@
   --rust: #9A4A22;        /* small spaced-out labels above headings */
   --link: var(--accent);  /* hyperlinks: the same orange as the bar on top and the pin */
   --pick: #E2733C;        /* the line of the selected street: the brand orange, drawn under the dots */
+  --cream-hover: #ECE7D8; /* the cream of the buttons and year switches, one step darker while the mouse is over them */
   --ink: #262A2D;         /* dark buttons */
   --on-ink: #F5F2E9;
   --track-off: #CFC9B8;   /* a switch that is turned off */
@@ -22,6 +23,9 @@
   --sv-ink: #23272B;      /* the dark of the saved badges and the stripes of a saved street */
   --sv-ring: #FFFFFF;     /* the white ring round a star badge */
   --sv-case: #23272B;     /* the edge round a saved line: dark on the light map */
+  --line-case: var(--sv-case);   /* the outline under the gold and striped saved lines on the map (black on the dark map) */
+  --line-halo: var(--text);      /* the outline under the orange line of the picked block, street or route (black on the dark map) */
+  --ring-case: var(--sv-case);   /* the outline round the start ring of a saved route on the map (black on the dark map) */
   --saved-deep: #BE8508;  /* the darker rim of a gold star on a light background */
 
   /* one colour per year (validated: colour-blind check, lightness band, normal-vision gap) */
@@ -52,12 +56,16 @@
   --border: #3A3E45;
   --muted: #B5B2A8;
   --rust: #E39A72;
+  --cream-hover: #14161A;
   --ink: #F5F2E9;
   --on-ink: #1B1D21;
   --track-off: #4A4E56;
   --saved: #F2BC4B;       /* a little lighter on dark */
   --sv-ring: #F5F2E9;
   --sv-case: #F5F2E9;     /* cream edge on the dark map */
+  --line-case: #000000;
+  --line-halo: #000000;
+  --ring-case: #000000;
   --saved-deep: #FFD777;  /* the lighter rim of a gold star on a dark background */
   --c2021: #C0392B;       /* the dark-mode year colours are their own validated set */
   --c2022: #D779BA;
@@ -193,11 +201,13 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .chip {
   display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
   font: inherit; font-weight: 500; color: var(--muted);
-  background: transparent; border: 1.5px solid var(--border); border-radius: 999px; padding: 6px 14px;
+  background: var(--bg); border: 1.5px solid var(--border); border-radius: 999px; padding: 6px 14px;   /* cream, the same as the page behind the cards */
 }
+.chip:hover { background: var(--cream-hover); }
 .chip .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--c); background: transparent; }   /* off = hollow ring, on = filled */
 .chip[aria-pressed="true"] { color: var(--text); border-color: var(--text); background: var(--bg); }
 .chip[aria-pressed="true"] .dot { background: var(--c); }
+.chip[aria-pressed="true"]:hover { background: var(--cream-hover); }
 .chip[data-year="2021"] { --c: var(--c2021); }
 .chip[data-year="2022"] { --c: var(--c2022); }
 .chip[data-year="2023"] { --c: var(--c2023); }
@@ -205,9 +215,9 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .chip[data-year="2025"] { --c: var(--c2025); }
 .btn {
   font: inherit; font-weight: 500; cursor: pointer; color: var(--text);
-  background: transparent; border: 1.5px solid var(--text); border-radius: 999px; padding: 6px 14px;
+  background: var(--bg); border: 1.5px solid var(--text); border-radius: 999px; padding: 6px 14px;   /* cream, so every outlined button matches the year switches */
 }
-.btn:hover { background: var(--bg); }
+.btn:hover { background: var(--cream-hover); }
 .btn-dark { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }   /* the opposite of the outlined buttons: "Show whole area" */
 .btn-dark:hover { background: var(--ink); opacity: 0.86; }
 .linkbtn {
@@ -264,6 +274,18 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .search-option.active, .search-option:hover { background: var(--bg); }
 .search-option.active { outline: 2px solid var(--accent); outline-offset: -2px; }
 .so-name { font-weight: 600; }
+/* "Delete all" (an orange outlined button with a bin) and the small orange bin on each recent search or place */
+.del-all { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 0.85rem; font-weight: 700; line-height: 1.2; color: var(--link); background: none; border: 1.5px solid var(--link); border-radius: 8px; padding: 3px 11px 3px 9px; cursor: pointer; flex: none; white-space: nowrap; }
+.del-all:hover { background: var(--cream-hover); }
+.del-all svg, .so-del svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.del-all svg { width: 15px; height: 15px; }
+.bin-ico { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }   /* the small outline icon that goes with every Remove (a bin) and every Unsave (a bookmark) */
+.search-option.has-del { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name del" "sub del"; column-gap: 8px; align-items: center; }
+.search-option.has-del .so-name { grid-area: name; }
+.search-option.has-del .so-sub { grid-area: sub; }
+.so-del { grid-area: del; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--link); cursor: pointer; }
+.so-del svg { width: 19px; height: 19px; }
+.so-del:hover { background: var(--cream-hover); }
 .so-sub { font-size: 0.85rem; color: var(--muted); }
 .search-empty { padding: 10px; font-size: 0.9rem; color: var(--muted); }
 .map-help-btn {
@@ -330,9 +352,9 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .route-others button:hover { background: var(--bg); }
 .route-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 14px; }
 .route-modes { display: inline-flex; border: 1.5px solid var(--text); border-radius: 999px; overflow: hidden; }
-.route-modes button { font: inherit; font-weight: 500; padding: 6px 16px; color: var(--text); background: transparent; border: 0; cursor: pointer; }
+.route-modes button { font: inherit; font-weight: 500; padding: 6px 16px; color: var(--text); background: var(--bg); border: 0; cursor: pointer; }
 .route-modes button + button { border-left: 1.5px solid var(--text); }
-.route-modes button:hover { background: var(--bg); }
+.route-modes button:hover { background: var(--cream-hover); }
 .route-modes button[aria-checked="true"] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .route-modes button:focus-visible { outline-offset: -3px; }
 .route .btn:disabled { opacity: 0.6; cursor: progress; }
@@ -358,6 +380,10 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .rc-bar.is-empty { background: var(--border); }
 .rc-bar span { flex: var(--n) 1 0; min-width: 3px; background: var(--c); }
 .rc-years { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr)); gap: 6px; }
+.rc-years.is-wrapped { gap: 10px 8px; }                                              /* big numbers (1,000 or more): three years across, then two, so they never touch */
+.saved-card .rc-year { font-size: clamp(0.72rem, 4cqi, 0.85rem); }                  /* on a saved card the years and their numbers follow the card's own width, so they never run into each other */
+.saved-card .rc-n { font-size: clamp(0.95rem, 7cqi, 1.3rem); white-space: nowrap; }
+@container (max-width: 215px) { .rc-years { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; } }       /* the narrowest cards: three years across, then two, whatever the numbers */
 .rc-year { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 0.85rem; }
 .rc-sw { flex: none; width: 9px; height: 9px; border-radius: 3px; background: var(--c); border: 1px solid var(--outline); }
 .rc-n { display: block; margin-top: 2px; font-weight: 800; font-size: 1.3rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
@@ -371,7 +397,9 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .route-pin svg { display: block; width: 30px; height: 40px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.4)); }
 
 /* ---------- saved: the symbols for spots, blocks, streets and routes, and the star on every Save button ---------- */
-.panel-actions { margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.panel-actions { margin: 8px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }   /* Save (or Saved. and Remove) at the left, "Clear" at the far right; the saved-street pill below them takes a line of its own */
+#panel-clear { margin-left: auto; }
+.panel-actions .save-link { white-space: nowrap; }
 .save-btn { display: inline-flex; align-items: center; gap: 4px; }
 #panel-saved-street { flex: 1 1 100%; justify-content: flex-start; gap: 10px; padding: 7px 16px 7px 12px; border-radius: 16px; text-align: left; }
 #panel-saved-street .save-ico { flex: none; --ico: 1.15em; }
@@ -381,6 +409,7 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .save-ico { --ico: 1.1em; --ar: 1; width: calc(var(--ico) * var(--ar)); height: var(--ico); flex: none; vertical-align: -0.18em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .save-ico.ico-street { --ar: 2.8; }
 .save-ico.ico-route { --ar: 2; }
+.save-ico.ico-bookmark { --ar: 0.79; }                                                                      /* the bookmark is taller than wide */
 
 /* the four saved symbols: a star badge (patch spot), a road badge (street block), a construction-striped bar (street), a route with a start ring and a finish flag */
 .sv-ink { fill: var(--sv-ink); stroke: none; }
@@ -390,11 +419,14 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .sv-goldrim { stroke: var(--saved); stroke-width: 2.2; }
 .sv-soft { stroke: var(--saved); stroke-width: 0.9; stroke-linejoin: round; }
 .sv-casing { stroke: var(--sv-case); stroke-width: 2.4; stroke-linejoin: round; }
+.saved-mark .sv-casing { stroke: var(--ring-case); }                                  /* only the start ring on the map: its outline is black in dark mode (the flag and the route symbol in cards keep theirs) */
 .sv-edge { stroke: var(--sv-ink); stroke-width: 1; }
 .sv-dashes { fill: none; stroke: var(--sv-ink); stroke-width: 1.9; stroke-linecap: butt; }
 .sv-slashes { fill: none; stroke: var(--sv-ink); stroke-width: 2.6; stroke-linecap: butt; }
 .sv-trace { fill: none; stroke: var(--sv-case); stroke-width: 7.6; stroke-linecap: round; stroke-linejoin: round; }
 .sv-line { fill: none; stroke: var(--saved); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.sv-gridcase { fill: none; stroke: var(--sv-case); stroke-width: 5.6; stroke-linecap: round; }
+.sv-gridline { fill: none; stroke: var(--saved); stroke-width: 3.2; stroke-linecap: round; }
 .sv-pole { fill: none; stroke: var(--sv-case); stroke-width: 1.9; stroke-linecap: round; }
 .sv-shadow { fill: rgba(0, 0, 0, 0.3); stroke: none; }
 .hz-gold { fill: var(--saved); }
@@ -403,6 +435,27 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .save-ico.on { fill: var(--saved); stroke: var(--saved); }
 .route-results-head .rr-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 4px 16px; }
 .save-link .save-ico { margin-right: 2px; }
+/* "Save route" is a menu when two routes were found: Save route A, Save route B, Save both routes */
+.save-menu { position: relative; display: inline-block; }
+.save-link .caret { width: 0.7em; height: 0.7em; margin-left: 5px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: 0.04em; transition: transform 0.15s; }
+.save-link[aria-expanded="true"] .caret { transform: rotate(180deg); }
+.save-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 280px; margin: 0; padding: 6px; list-style: none; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }
+.save-pop[hidden] { display: none; }
+.save-opt { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; font: inherit; font-size: 0.92rem; font-weight: 600; text-align: left; white-space: nowrap; color: var(--text); background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
+.rm-box { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px 2px 8px; font-size: 0.85rem; font-weight: 700; line-height: 1.2; color: var(--link); background: var(--bg); border: 1.5px solid var(--link); border-radius: 8px; text-decoration: none; white-space: nowrap; }   /* the Unsave of a saved place or route: a box, bookmark first, filled with the page's cream */
+.save-opt .rm-box { margin-left: auto; }
+.save-link.has-box { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: var(--text); }
+.save-link.has-box .save-ico { margin-right: 0; }
+.stop-popup .save-spot.has-box { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: var(--text); }
+.save-link:hover .rm-box, .save-spot:hover .rm-box, .save-opt:hover .rm-box, .save-opt:focus-visible .rm-box { background: var(--cream-hover); }
+.save-opt:hover, .save-opt:focus-visible { background: var(--bg); }
+.save-opt:focus-visible { outline-offset: -3px; }
+.save-opt .save-ico { color: var(--link); }
+.save-opt:disabled { opacity: 0.5; cursor: progress; }
+.glance { scroll-margin-top: 16px; }                               /* "See monthly stats and street ranking" lands with a little room above the heading */
+#glance-h:focus { outline: none; }
+.rank-head { margin-bottom: 0; }                                   /* the title, with "Show on map" at the right, takes no more room than the title did alone */
+.rank-head .linkbtn { line-height: 1.15; }
 .stop-popup .save-spot { margin-top: 8px; padding: 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--link); background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .stop-popup .save-spot:disabled { opacity: 0.6; cursor: progress; }
 
@@ -411,7 +464,7 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .toggle-btn .save-ico { vertical-align: 0; }
 .toggle-btn[aria-pressed="true"] { background: var(--saved); border-color: var(--saved); color: #262A2D; font-weight: 700; }
 .toggle-btn[aria-pressed="true"]:hover { background: var(--saved); opacity: 0.9; }
-.toggle-btn .save-ico { fill: var(--saved); stroke: var(--saved-deep); stroke-width: 1.7; }                    /* a gold star while the switch is off */
+.toggle-btn .save-ico { fill: var(--saved); stroke: var(--saved-deep); stroke-width: 1.7; }                    /* a gold bookmark while the switch is off */
 .toggle-btn[aria-pressed="true"] .save-ico { fill: #262A2D; stroke: #262A2D; }                                /* black while it is on (the button itself turns gold) */
 
 /* the Saved box on the map page: only there while the switch is on */
@@ -429,15 +482,92 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .toast a { color: var(--on-ink); font-weight: 700; }
 
 /* the saved places drawn on the map: star badge, road badge, start ring, finish flag */
+/* ---- reported potholes: the mini pothole (an orange pin with a cracked hole), the orange Report button on the map, and the pop-ups ---- */
+.rp-pin { fill: var(--accent); stroke: #000000; stroke-width: 18; stroke-linejoin: round; paint-order: stroke; }   /* a black outline round the pin, in light and dark mode (only its outer half shows) */
+.rp-edge { fill: none; stroke: none; }
+:root:not([data-theme="dark"]) .report-mark .rp-edge, :root:not([data-theme="dark"]) #btn-reported .rp-edge { fill: #FFFFFF; stroke: #FFFFFF; stroke-width: 34; stroke-linejoin: round; }   /* light mode only: a white edge outside the black outline, like the pin on the Report button */
+.report-mark svg, .rp-ico { overflow: visible; }                                                                  /* so the outline is never clipped at the edge of the picture */
+.rp-rim { fill: #6F7374; }
+.rp-hole { fill: #262A2D; }
+.rp-crack { fill: none; stroke: #262A2D; stroke-width: 7; }
+.rp-shadow { fill: rgba(0, 0, 0, 0.18); }
+.rp-ico { width: 17px; height: 22px; flex: none; }
+.map-report .rp-ico { width: 20px; height: 26px; }
+.report-mark svg { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.25)); }
+.rp-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.rp-toggle[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.rp-toggle[aria-pressed="true"]:hover { background: var(--accent); opacity: 0.9; }
+.rp-toggle[aria-pressed="true"] .rp-pin { fill: #262A2D; }                  /* a dark pin on the orange button, like the black star on the gold one */
+.rp-toggle[aria-pressed="true"] .rp-rim { fill: #A3A7A8; }
+.rp-toggle[aria-pressed="true"] .rp-hole { fill: #0F1113; }
+.rp-toggle[aria-pressed="true"] .rp-crack { stroke: var(--accent); }
+/* how see-through the orange Report button and its tip box are: 1 is solid, a lower number shows more of the map behind */
+:root { --glass: 0.92; }
+/* the orange button on the map, between the search bar and the ? button */
+.map-report {
+  position: absolute; z-index: 7; top: 10px; right: 62px; width: 188px; height: 42px; padding: 0 12px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: 12px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18); font: inherit; font-size: 0.95rem; font-weight: 800; white-space: nowrap; cursor: pointer;
+  opacity: var(--glass);                                              /* a little see-through, so the map shows behind it */
+}
+.map-report:hover { box-shadow: 0 3px 14px rgba(0, 0, 0, 0.28); }
+.map-report .rp-edge { fill: #FFFFFF; stroke: #FFFFFF; stroke-width: 34; stroke-linejoin: round; }               /* a white edge outside the black outline, so the orange pin shows on the orange button */
+.map-report[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.mapwrap.has-report .map-search { right: 258px; }                    /* 62 + the button's 188 + a gap of 8 */
+@media (max-width: 700px) {                                         /* on a phone the button shrinks to the pin alone, so the search bar keeps its room */
+  .map-report { width: 44px; padding: 0; }
+  .map-report .rp-label { display: none; }
+  .mapwrap.has-report .map-search { right: 114px; }
+}
+/* the small tip box right under the Report button: the instruction, Cancel below it, and an X that only hides the box */
+.report-tip {
+  position: absolute; z-index: 7; top: 58px; right: 62px; width: 240px; max-width: calc(100% - 72px); box-sizing: border-box;
+  padding: 8px 32px 8px 12px; background: var(--ink); color: var(--on-ink); border-radius: 10px;
+  font-size: 0.85rem; font-weight: 600; line-height: 1.35; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+  opacity: var(--glass);
+}
+.report-tip p { margin: 0; }
+.report-tip .linkbtn { display: block; margin-top: 4px; font-size: 0.85rem; color: inherit; }
+.report-tip-x {
+  position: absolute; top: 4px; right: 5px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: inherit; font: inherit; font-size: 1.1rem; line-height: 1; cursor: pointer;
+}
+.report-tip-x:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+.report-popup .rp-place { font-weight: 700; margin-top: 4px; }
+.report-popup .rp-facts { margin: 8px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 13px; }
+.report-popup .rp-facts dt { color: var(--muted); }
+.report-popup .rp-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.report-popup .rp-ask { font-weight: 700; margin-top: 10px; }
+.report-popup .rp-sev { display: grid; gap: 6px; margin-top: 6px; }
+.rp-opt { display: grid; gap: 1px; text-align: left; padding: 7px 10px; border: 1.5px solid var(--border); border-radius: 10px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.rp-opt:hover { border-color: var(--text); }
+.rp-opt:disabled { opacity: 0.6; cursor: progress; }
+.rp-opt-name { font-weight: 700; font-size: 13.5px; }
+.rp-opt-hint { font-size: 12px; color: var(--muted); }
+.rp-opt[aria-checked="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1px var(--accent); }
+.report-popup .rp-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }                    /* the question pop-up (Send report, Cancel) is as it was */
+.report-popup .rp-actions .btn { padding: 6px 12px; font-size: 13px; }
+.report-popup .rp-actions .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.report-popup .rp-actions.rp-boxes { display: grid; grid-template-columns: 1fr; gap: 8px; }                  /* a reported pin: the two boxes, one above the other */
+.report-popup .rp-btn { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; padding: 8px 14px; font: inherit; font-size: 14px; font-weight: 700; line-height: 1.2; border: 1.5px solid; border-radius: 10px; cursor: pointer; }   /* both are boxes of the same shape and size */
+.report-popup .rp-patched { color: var(--text); background: var(--bg); border-color: var(--border); }                    /* cream, no symbol */
+.report-popup .rp-delete { color: var(--link); background: none; border-color: var(--link); }                             /* orange outline, bin first */
+.report-popup .rp-btn:hover { background: var(--cream-hover); }
+.report-popup .rp-btn .bin-ico { width: 16px; height: 16px; }
+.report-popup .rp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.report-popup .rp-error { color: #B3261E; font-weight: 600; }
+[data-theme="dark"] .report-popup .rp-error { color: #FF8A80; }
 .saved-mark { background: none; border: 0; }
 .saved-mark svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35)); }
 
 /* ---------- one saved card (the box on the map page and the My Saves page) ---------- */
 .saved-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.saved-card { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 14px 16px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }   /* cream, like the route cards */
+.saved-card { container-type: inline-size; position: relative; display: flex; flex-direction: column; min-width: 0; padding: 14px 16px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }   /* cream, like the route cards */
 .saved-card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--saved); }                /* a strip across the top, by kind */
 .saved-card.kind-street::before { background: repeating-linear-gradient(135deg, var(--saved) 0 5px, var(--sv-ink) 5px 9px); }
 .saved-card.kind-block::before { background: repeating-linear-gradient(90deg, var(--saved) 0 16px, var(--sv-ink) 16px 20px); }
+.saved-card.kind-borough::before { background: repeating-linear-gradient(90deg, var(--saved) 0 10px, var(--sv-ink) 10px 12px); }
 .saved-card.kind-route::before { background: var(--pick); }
 .saved-card > :nth-last-child(2) { margin-bottom: 10px; }
 .sc-type { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--rust); }
@@ -461,7 +591,12 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .sc-rt-stat strong { color: var(--text); font-size: 1rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .sc-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-top: auto; padding-top: 10px; border-top: 1px dashed var(--border); }
 .sc-saved { margin: 0; color: var(--muted); font-size: 0.82rem; }
-.sc-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; }
+.sc-actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0; padding: 0; }   /* the row takes the whole line under "Saved ...", so the trash can sit at its right end */
+.sc-actions .sc-remove { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin-left: auto; margin-right: -6px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--link); cursor: pointer; }   /* Remove on a card is only a trash icon, at the right end of the row, level with Show on map (the word is hidden inside for screen readers) */
+.sc-actions .sc-remove:hover { background: var(--cream-hover); }
+.sc-actions .sc-remove .bin-ico { width: 20px; height: 20px; }
+.saved-card.compact .sc-actions .sc-remove { width: 28px; height: 28px; margin-right: -5px; }
+.saved-card.compact .sc-actions .sc-remove .bin-ico { width: 17px; height: 17px; }
 .sc-actions .linkbtn, .sc-actions a.linkbtn { font-size: 0.9rem; }
 .saved-card .rc-stats { grid-template-columns: 1fr; }
 .saved-card.kind-point:not(.compact) { padding: 11px 14px 9px; }
@@ -473,6 +608,8 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .saved-card.kind-point:not(.compact) .sc-dates { margin-top: 7px; gap: 2px; font-size: 0.86rem; }
 .saved-card.kind-point:not(.compact) .sc-foot { padding-top: 7px; }
 .saved-card .rc-stats.two { grid-template-columns: 1fr 1fr; }
+.saved-card .rc-stats.two > div { display: flex; flex-direction: column; justify-content: flex-end; }   /* when a label wraps to two lines, both figures still sit on the same line */
+.saved-card .rc-stats.two .rc-big { font-size: clamp(1.25rem, 10.5cqi, 2.1rem); white-space: nowrap; }   /* the two big figures shrink with the card instead of running out of it */
 
 /* the smaller version of the same cards: the box on the map page */
 .saved-card.compact { padding: 10px 12px 8px; border-radius: 12px; }
@@ -485,8 +622,11 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .saved-card.compact .rc-stats { margin-top: 7px; padding-top: 7px; gap: 8px; }
 .saved-card.compact .rc-label { font-size: 0.72rem; }
 .saved-card.compact .rc-big { margin-top: 0; font-size: 1.4rem; }
+.saved-card.compact .rc-stats.two .rc-big { font-size: clamp(1.05rem, 8.5cqi, 1.4rem); }
 .saved-card.compact .rc-bar { height: 9px; margin-top: 7px; border-radius: 5px; }
 .saved-card.compact .rc-years { margin-top: 5px; gap: 2px; }
+.saved-card.compact .rc-years.is-wrapped { gap: 6px 4px; }
+@container (max-width: 215px) { .saved-card.compact .rc-years { gap: 6px 4px; } }
 .saved-card.compact .rc-year { font-size: 0.68rem; gap: 3px; }
 .saved-card.compact .rc-sw { width: 8px; height: 8px; }
 .saved-card.compact .rc-n { margin-top: 0; font-size: 0.95rem; }
@@ -516,20 +656,34 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .crumbs a { color: var(--muted); }
 .saves-hero {
   position: relative; isolation: isolate;
-  margin-top: 12px; padding: 22px 16px 26px; text-align: center; border: 1px solid var(--border); border-radius: var(--radius);
+  margin-top: 12px; padding: 18px 28px; border: 1px solid var(--border); border-radius: var(--radius);
   background-color: var(--card);
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); align-items: center; gap: 12px 28px;    /* words on the left, the picture on the right: a shorter box than the old centred one */
 }
-.saves-hero::before {                /* a faint pattern of tiny traffic cones behind the intro (the cone shape is a mask, so the colour follows the theme) */
-  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
-  background: var(--border); opacity: 0.75;
-  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 52'><defs><g id='c'><path d='M5.8 1h2.4l1.145 4.2h-4.69z'/><path d='M4.11 7.2h5.78l1.91 7H2.2z'/><rect x='0.8' y='14.6' width='12.4' height='2' rx='0.6'/></g></defs><use href='%23c' x='6' y='4'/><use href='%23c' x='32' y='30'/></svg>"); mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 52'><defs><g id='c'><path d='M5.8 1h2.4l1.145 4.2h-4.69z'/><path d='M4.11 7.2h5.78l1.91 7H2.2z'/><rect x='0.8' y='14.6' width='12.4' height='2' rx='0.6'/></g></defs><use href='%23c' x='6' y='4'/><use href='%23c' x='32' y='30'/></svg>");
-  -webkit-mask-size: 52px 52px; mask-size: 52px 52px; -webkit-mask-repeat: repeat; mask-repeat: repeat;
+.saves-hero::before {                /* a faint pattern of tiny traffic cones behind the picture, in pale orange (the cone shape is a mask), fading out towards the words */
+  content: ""; position: absolute; inset: 0 0 0 46%; z-index: -1; border-radius: 0 var(--radius) var(--radius) 0; pointer-events: none;
+  background: var(--accent); opacity: 0.22;
+  -webkit-mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 52'><defs><g id='c'><path d='M5.8 1h2.4l1.145 4.2h-4.69z'/><path d='M4.11 7.2h5.78l1.91 7H2.2z'/><rect x='0.8' y='14.6' width='12.4' height='2' rx='0.6'/></g></defs><use href='%23c' x='6' y='4'/><use href='%23c' x='32' y='30'/></svg>"), linear-gradient(90deg, transparent, #000 45%);
+  mask-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 52'><defs><g id='c'><path d='M5.8 1h2.4l1.145 4.2h-4.69z'/><path d='M4.11 7.2h5.78l1.91 7H2.2z'/><rect x='0.8' y='14.6' width='12.4' height='2' rx='0.6'/></g></defs><use href='%23c' x='6' y='4'/><use href='%23c' x='32' y='30'/></svg>"), linear-gradient(90deg, transparent, #000 45%);
+  -webkit-mask-size: 52px 52px, 100% 100%; mask-size: 52px 52px, 100% 100%;
+  -webkit-mask-repeat: repeat, no-repeat; mask-repeat: repeat, no-repeat;
+  -webkit-mask-composite: source-in; mask-composite: intersect;
 }
 .hero-art { max-width: 440px; margin: 0 auto; }
 .hero-art svg { display: block; width: 100%; height: auto; }
-.saves-hero .eyebrow { margin: 6px 0 0; }
-.saves-hero h1 { margin: 2px 0 10px; font-size: clamp(2rem, 5vw, 3rem); }
-.lede { max-width: 58ch; margin: 0 auto; font-size: 1.05rem; }
+.saves-hero .hero-copy { min-width: 0; }
+.saves-hero .eyebrow { margin: 0; }
+.saves-hero h1 { margin: 2px 0 8px; font-size: clamp(2rem, 4.2vw, 2.7rem); }
+.saves-hero h1:focus { outline: none; }
+.saves-hero h1::after { content: "."; color: var(--accent); }                /* the orange full stop after the title */
+.saves-hero .lede { max-width: 62ch; margin: 0; font-size: 1rem; }
+.saves-hero .hero-art { max-width: 360px; width: 100%; justify-self: center; }
+@media (max-width: 760px) {
+  .saves-hero { grid-template-columns: 1fr; padding: 14px 18px; }
+  .saves-hero::before { display: none; }
+  .saves-hero .hero-art { max-width: 260px; }
+}
+@media (max-width: 480px) { .saves-hero .hero-art { display: none; } }
 .art-hill { fill: #DADFCB; }
 :root[data-theme="dark"] .art-hill { fill: #34402F; }
 .art-house rect { fill: var(--border); }
@@ -545,20 +699,36 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .cone-band { fill: #FFFFFF; }
 .cone-base { fill: #B8531F; }
 
-.saves-bar { margin-top: 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.saves-kinds { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px 14px; }
-.saves-bar .chip { --ico: 1.2em; }
+.saves-bar { margin-top: 12px; padding: 14px 18px; display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+.saves-kinds .chips { gap: 10px; }
+.saves-bar .chip { --ico: 1.2em; flex: 1 1 150px; justify-content: center; padding: 8px 14px; }
 .saves-bar .chip .save-ico { vertical-align: 0; }
 .saves-bar .linkbtn { margin-left: 0; }
-.saves-when { width: min(100%, 780px); padding: 10px 16px 12px; background: var(--bg); border: 1.5px solid var(--border); border-radius: 14px; display: grid; gap: 8px; }
-.when-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 22px; }
-.when-title { margin: 0; font-size: 0.74rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--rust); }
-.when-row { display: flex; align-items: flex-start; gap: 12px; }
-.when-row .label { flex: none; width: 46px; padding-top: 5px; font-size: 0.92rem; }
-.chips-sm { gap: 6px; }
-.chips-sm .chip { padding: 4px 11px; font-size: 0.9rem; background: var(--card); }
-.chips-sm .chip[aria-pressed="true"] { background: var(--saved); border-color: var(--saved); color: #262A2D; font-weight: 700; }
-.chips-sm .chip:disabled { opacity: 0.38; cursor: not-allowed; }
+.saves-when { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 12px 0 0; border-top: 1.5px solid var(--border); }
+.when-title { margin: 0 4px 0 0; font-size: 0.74rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: var(--rust); }
+.sel { position: relative; display: inline-block; }
+.sel select { appearance: none; -webkit-appearance: none; font: inherit; font-weight: 500; color: var(--text); background: var(--bg); border: 1.5px solid var(--border); border-radius: 10px; padding: 9px 38px 9px 14px; min-width: 150px; cursor: pointer; }
+.sel #saves-year { min-width: 116px; }
+.sel select:hover { background: var(--cream-hover); }
+.sel select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.sel select option { background: var(--card); color: var(--text); }
+.sel select option:disabled { color: var(--muted); }
+.sel::after { content: ""; position: absolute; right: 15px; top: 50%; width: 7px; height: 7px; border-right: 2px solid var(--text); border-bottom: 2px solid var(--text); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+.sel.is-on select { background: var(--saved); border-color: var(--saved); color: #262A2D; font-weight: 700; }      /* a list with a choice in it is gold, as the month and year buttons were */
+.sel.is-on::after { border-color: #262A2D; }
+.when-end { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+.when-end .linkbtn { padding: 6px 14px 6px 0; border-right: 1.5px solid var(--border); font-size: 0.95rem; }
+.saves-bar .del-all { font-size: 1rem; padding: 8px 16px 8px 13px; border-radius: 10px; }
+.saves-bar .del-all svg { width: 18px; height: 18px; }
+@media (max-width: 560px) {
+  .when-title { flex: 1 0 100%; margin: 0; }                  /* on a phone: "Saved in", then the two lists side by side, then Delete all */
+  .sel { flex: 1 1 0; min-width: 0; }
+  .sel select, .sel #saves-year { width: 100%; min-width: 0; }
+  .when-end { margin-left: 0; width: 100%; justify-content: flex-start; flex-wrap: wrap; gap: 8px 14px; }       /* a long Delete label may take a line of its own, and its words wrap rather than run off the screen */
+  .when-end .linkbtn { padding: 4px 0; border-right: 0; white-space: nowrap; }
+  .saves-bar .del-all { min-width: 0; max-width: 100%; white-space: normal; text-align: left; line-height: 1.25; }
+  .saves-bar .chip { gap: 6px; padding: 7px 8px; font-size: 0.88rem; }
+}
 .saves-sec { margin-top: 30px; }
 .sec-head { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; font-size: 1.15rem; font-weight: 800; }
 .sec-head:focus { outline: none; }
@@ -604,6 +774,21 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .how-steps h3 { margin: 8px 0 4px; font-size: 1rem; letter-spacing: 0; text-transform: none; }
 .how-steps p { margin: 0; color: var(--muted); font-size: 0.95rem; }
 .saves-privacy { margin: 18px 0 0; }
+/* the pop-up that asks again before "Delete all" removes every save */
+dialog.confirm { border: 0; border-radius: 22px; padding: 26px 26px 22px; width: min(440px, calc(100vw - 32px)); background: var(--card); color: var(--text); text-align: center; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35); }
+dialog.confirm::backdrop { background: rgba(38, 42, 45, 0.5); }
+.confirm-ico { display: grid; place-items: center; width: 76px; height: 76px; margin: 0 auto 14px; border-radius: 50%; background: #F8E6DC; background: color-mix(in srgb, var(--accent) 16%, var(--card)); color: var(--accent); }
+.confirm-ico svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.confirm h2 { margin: 0 0 10px; font-size: 1.6rem; font-weight: 800; }
+.confirm p { margin: 0; color: var(--muted); font-size: 1.05rem; line-height: 1.5; }
+.confirm .confirm-warn { margin-top: 14px; font-size: 0.95rem; }
+.confirm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; }
+.confirm-btn { font: inherit; font-size: 1.05rem; font-weight: 700; padding: 13px 14px; border-radius: 12px; border: 1.5px solid var(--border); cursor: pointer; }
+.confirm-cancel { background: var(--card); color: var(--text); }
+.confirm-cancel:hover { background: var(--bg); }
+.confirm-go { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.confirm-go:hover { filter: brightness(0.94); }
+.confirm-btn:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
 @media (max-width: 760px) { .how-steps, .none-grid { grid-template-columns: 1fr; } }
 @media (max-width: 700px) {
   .saves-track > li { flex-basis: 82%; min-width: 0; }
@@ -637,6 +822,7 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .st-star { width: 26px; height: 26px; fill: var(--saved); stroke: var(--saved-deep); stroke-width: 1.4; stroke-linejoin: round; }
 .st-text { flex: 1; min-width: 0; }
 .st-text strong { display: block; font-weight: 800; font-size: 1rem; }
+.st-text strong::after { content: "."; color: var(--accent); }                /* the orange full stop after My Saves in the menu */
 .nav .subnav small { display: block; margin-top: 1px; color: var(--muted); font-size: 0.82rem; font-weight: 400; line-height: 1.3; }
 .st-go { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.15s; }
 .nav .subnav a.sub-tile:hover .st-go, .nav .subnav a.sub-tile:focus-visible .st-go { transform: translateX(3px); }
@@ -665,18 +851,24 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 
 /* the "selected area" panel */
 .panel h2 { font-size: 1.35rem; font-weight: 800; }
-.big-box { margin: 14px 0 0; padding: 12px 14px; background: var(--bg); border-radius: 12px; }
+.big-box { margin: 12px 0 0; padding: 10px 14px; background: var(--bg); border-radius: 12px; }
 .big { margin: 0; font-weight: 800; font-size: 2.3rem; line-height: 1; font-variant-numeric: tabular-nums; }
 .big-label { margin: 6px 0 0; color: var(--muted); font-size: 0.92rem; }
 .msg { margin: 12px 0 0; padding: 8px 10px; border-left: 4px solid var(--border); background: var(--bg); font-size: 0.92rem; }
 .msg.alert { border-left-color: var(--accent); font-weight: 700; }
-.note { margin: 14px 0 0; font-size: 0.85rem; color: var(--muted); }
+.panel .msg.alert { border: 3px solid var(--accent); border-radius: 10px; padding: 8px 12px; }    /* the "no street within reach" box: the orange line now goes round all four sides */
+.note { margin: 9px 0 0; font-size: 0.85rem; color: var(--muted); }
+.panel-links { margin: 6px 0 0; display: grid; justify-items: start; gap: 0; }               /* the links under the facts, one on each line */
+.panel-links .linkbtn { text-align: left; }
+.panel-links.is-dotted { gap: 8px; }                                           /* under a picked street, block or borough: each link starts with an orange dot, so two links never read as one long line */
+.panel-links.is-dotted .linkbtn { position: relative; padding-left: 18px; line-height: 1.35; }
+.panel-links.is-dotted .linkbtn::before { content: ""; position: absolute; left: 3px; top: 0.55em; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .facts p { margin: 6px 0 0; font-size: 0.92rem; }
 .facts p strong { font-weight: 700; }                 /* only the labels (Pavement condition, Roughness) are bold */
 .facts p .hot { color: var(--accent); font-weight: 700; }   /* the real result (PCI score, IRI value) in the brand orange */
-.panel h3.sect { margin-top: 18px; }
+.panel h3.sect { margin-top: 14px; }
 
-.bar-row { display: grid; grid-template-columns: 3rem 1fr 4.6rem; align-items: center; gap: 8px; margin-top: 6px; }
+.bar-row { display: grid; grid-template-columns: 3rem 1fr 4.6rem; align-items: center; gap: 8px; margin-top: 5px; }
 .bar-row.off { opacity: 0.4; }
 .bar-name { font-size: 0.9rem; font-variant-numeric: tabular-nums; }
 .bar-track { height: 14px; }
@@ -731,7 +923,7 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
 .rank-gap { margin: 6px 0 0; color: var(--muted); font-size: 0.85rem; text-align: center; }
 .rank-slot { min-height: 5.8rem; margin-top: 4px; }          /* the same height whether it holds a hint, a note or the picked street */
 .rank-note { margin: 12px 0 0; color: var(--muted); font-size: 0.9rem; }
-.rank-link { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left;   /* a link that keeps the colour and size of the note around it */
+.rank-link { font: inherit; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; text-align: left;   /* an orange link, the size of the note around it */
   text-decoration: underline; text-underline-offset: 3px; }
 .rank-link:hover { text-decoration-thickness: 2px; }
 
@@ -773,3 +965,7 @@ body:not(.leaflet-dragging) .leaflet-container.is-pointer * { cursor: pointer; }
   .rc-n { font-size: 1.2rem; }
   .route-banner { left: 12px; right: 12px; top: 58px; }
 }
+
+/* the small white box with a name that follows the pointer over the map (street names, saved streets and routes) */
+.map-tip { position: absolute; z-index: 1100; pointer-events: none; max-width: 340px; padding: 2px 6px; background: #fff; color: #000; border: 1px solid #5c5c5c; font: 13px/1.4 system-ui, "Segoe UI", sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.map-tip[hidden] { display: none; }

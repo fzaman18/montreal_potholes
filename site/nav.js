@@ -15,7 +15,7 @@
     item.className = "nav-item has-sub";
     link.parentNode.insertBefore(item, link);
     item.appendChild(link);
-    var TILE = '<span class="st-ico"><svg class="st-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2.8l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.7l-5.9 3.1 1.2-6.5L2.5 9.7l6.6-.9z"/></svg></span><span class="st-text"><strong>My Saves</strong><small>Your saved spots, blocks, streets and routes</small></span><svg class="st-go" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 8h9M8.5 4l4 4-4 4"/></svg>';
+    var TILE = '<span class="st-ico"><svg class="st-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 2.8h11A1.5 1.5 0 0 1 19 4.3v16.9l-7-4.7-7 4.7V4.3a1.5 1.5 0 0 1 1.5-1.5z"/></svg></span><span class="st-text"><strong>My Saves</strong><small>Your saved spots, blocks, streets and routes</small></span><svg class="st-go" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3 8h9M8.5 4l4 4-4 4"/></svg>';
     var onSaves = /saved\.html$/.test(location.pathname);
     if (onSaves) link.classList.add("in-section");
     item.insertAdjacentHTML("beforeend",

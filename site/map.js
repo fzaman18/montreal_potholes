@@ -8,6 +8,7 @@
 //   5. remembers display settings (theme, dot size, dot opacity) on this device only
 //   6. plans a route between two places and counts the patch stops along it (free services: Nominatim, OSRM, Valhalla)
 //   7. keeps what the reader saves (patch spots, street blocks, streets, routes) and where they left off, on this device only
+//   8. shows potholes that readers report (shared with everyone through Firebase, see reports.js) and lets a reader add one
 
 // ============================================================
 // 1. SETTINGS (the numbers you might want to change)
@@ -56,7 +57,8 @@ const state = {
   theme: "light",
   size: 6,                  // dot radius in pixels
   opacity: 80,              // dot opacity in percent
-  savedOn: false            // the Saved layer (the reader's saved places drawn on the map): off when the page opens
+  savedOn: false,           // the Saved layer (the reader's saved places drawn on the map): off when the page opens
+  reportedOn: false         // the Reported layer (potholes readers reported, shared with everyone): off when the page opens
 };
 
 // ============================================================
@@ -79,15 +81,16 @@ function saveSettings() {
 
 // The colours are written once, in theme.css. This reads them so the dots and streets match the page.
 let palette = {};
+let savedBoroughs = new Set();                       // the boroughs (by index) that the reader saved, while the Saved layer is on: their street lines get a gold line on top
 function refreshPalette() {
   palette = {
     year: {},
     street: [1, 2, 3, 4, 5].map(i => cssVar("--s" + i)),
     outline: cssVar("--outline"),
-    halo: cssVar("--text"),        // the outline of the picked street: dark (light mode) or cream (dark mode)
+    halo: cssVar("--line-halo"),   // the outline of the picked street and of a planned route: dark (light mode) or black (dark mode)
     pick: cssVar("--pick"),        // the centre of the picked street's line: orange (a little lighter in dark mode)
     saved: cssVar("--saved"),      // the gold of a saved block, street or route
-    savedCase: cssVar("--sv-case") // the edge around that gold: dark in light mode, cream in dark mode
+    savedCase: cssVar("--line-case") // the edge around that gold: dark in light mode, black in dark mode
   };
   YEARS.forEach(y => { palette.year[y] = cssVar("--c" + y); });
 }
@@ -480,6 +483,7 @@ const searchLookup = new Map();   // "street|Rue Jarry|Anjou" -> its row, to tur
 let chosenName = "";           // the name the box shows after a pick
 let searchShown = [];          // the rows the list shows right now
 let searchActive = -1;         // the row picked with the arrow keys (-1 = none)
+let searchIsRecent = false;    // the list shows the recent searches (each row then has its own bin)
 
 function plain(text) {         // "Rue Sainte-Catherine Est" -> "rue sainte catherine est": no accents, no punctuation
   return text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
@@ -534,6 +538,16 @@ function saveRecents(list) {
   try {
     if (list.length > 0) localStorage.setItem(RECENT_KEY, JSON.stringify(list)); else localStorage.removeItem(RECENT_KEY);
   } catch (err) { /* a private window may refuse: then the search is simply not remembered */ }
+}
+const BIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/><path d="M10 11v6M14 11v6"/></svg>';
+function deleteButton(label) {      // the small orange bin at the end of a recent search or place: it deletes that one row
+  const b = el("button", "so-del");
+  b.type = "button";
+  b.tabIndex = -1;                  // the Delete key does the same from the keyboard (the cursor stays in the box)
+  b.title = "Delete this one";
+  b.setAttribute("aria-label", label);
+  b.innerHTML = BIN_SVG;
+  return b;
 }
 function rememberSearch(item) {   // the newest pick goes first; picking the same one again does not add a second copy
   const key = recentKeyOf(item);
@@ -592,6 +606,7 @@ function openList(items, emptyText, isRecent) {   // fill the drop-down with row
   const input = $("map-search-input"), list = $("search-results"), status = $("search-status");
   closeSearch();
   searchShown = items;
+  searchIsRecent = !!isRecent;
   if (items.length === 0) {
     const none = el("li", "search-empty", emptyText);
     none.setAttribute("role", "presentation");
@@ -605,12 +620,18 @@ function openList(items, emptyText, isRecent) {   // fill the drop-down with row
       row.setAttribute("aria-selected", "false");
       row.appendChild(el("span", "so-name", item.name));
       row.appendChild(el("span", "so-sub", (item.kind === "borough" ? "Borough" : boroughName(item.b)) + " | " + fmt(item.stops) + " stops, all years"));
+      if (isRecent) {
+        row.classList.add("has-del");
+        const del = deleteButton("Delete " + item.name + (item.kind === "street" ? ", " + boroughName(item.b) : "") + " from the recent searches");
+        del.addEventListener("click", e => { e.stopPropagation(); forgetOneSearch(item); });
+        row.appendChild(del);
+      }
       row.addEventListener("mousedown", e => e.preventDefault());      // keep the cursor in the box, so the list does not close before the click lands
       row.addEventListener("mousemove", () => { if (searchActive !== i) setActiveResult(i); });
       row.addEventListener("click", () => chooseResult(item));
       list.appendChild(row);
     });
-    status.textContent = items.length + (items.length === 1 ? (isRecent ? " recent search" : " result") : (isRecent ? " recent searches" : " results")) + ". Use the up and down arrow keys, then Enter.";
+    status.textContent = items.length + (items.length === 1 ? (isRecent ? " recent search" : " result") : (isRecent ? " recent searches" : " results")) + ". Use the up and down arrow keys, then Enter." + (isRecent ? " Press Delete to remove the highlighted one." : "");
   }
   $("search-head").hidden = !isRecent;
   $("search-drop").hidden = false;
@@ -632,10 +653,18 @@ function showRecents() {           // the box is empty (or still shows the last 
 
 function boxIsIdle() { const v = $("map-search-input").value.trim(); return v === "" || v === chosenName; }
 
-function forgetSearches() {        // the "Clear" button: empties the memory
+function forgetSearches() {        // the "Delete all" button: empties the memory
   saveRecents([]);
   closeSearch();
-  $("search-status").textContent = "Recent searches cleared.";
+  $("search-status").textContent = "Recent searches deleted.";
+}
+function forgetOneSearch(item) {   // the bin on one row (or the Delete key on the highlighted row): only that search goes
+  const key = recentKeyOf(item);
+  saveRecents(loadRecents().filter(k => k !== key));
+  const left = recentItems();
+  if (left.length === 0) { closeSearch(); $("search-status").textContent = item.name + " deleted. No recent searches left."; return; }
+  openList(left, "", true);
+  $("search-status").textContent = item.name + " deleted. " + left.length + (left.length === 1 ? " recent search left." : " recent searches left.");
 }
 
 function updateClearButton() { $("search-clear").hidden = $("map-search-input").value === ""; }
@@ -691,6 +720,11 @@ function setupSearch() {
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (open && searchShown.length > 0) chooseResult(searchShown[searchActive >= 0 ? searchActive : 0]);
+    } else if (e.key === "Delete" && open && searchIsRecent && searchActive >= 0 && searchActive < searchShown.length) {
+      e.preventDefault();                          // Delete on a highlighted recent search removes it, like the bin
+      const at = searchActive;
+      forgetOneSearch(searchShown[at]);
+      if (searchShown.length > 0) setActiveResult(Math.min(at, searchShown.length - 1));
     } else if (e.key === "Escape") {
       e.preventDefault();                          // Chrome would empty a search box by itself on Escape; here the first press only closes the list
       if (open) closeSearch(); else if (input.value !== "") clearSearch();
@@ -856,6 +890,31 @@ function drawStreets(ctx, view) {
     styles.push({ band: band, outside: outside, color: palette.street[band], width: ctx.lineWidth, alpha: ctx.globalAlpha });
   }
   ctx.globalAlpha = 1;
+
+  // pass 3: a saved borough gets a thinner gold line with a dark edge (the gold of a saved route) over every block of it that is drawn, so it stands on the dark street lines.
+  // All the edges first, then all the gold, so the lines join cleanly where they meet.
+  if (savedBoroughs.size > 0) {
+    const mine = [[], [], [], [], []];
+    for (let i = 0; i < segs.length; i++) {
+      const code = streetCode[i];
+      if (code >= 0 && savedBoroughs.has(segs[i].borough)) mine[code % 5].push(i);
+    }
+    [["edge", palette.savedCase, 2.4], ["gold", palette.saved, 0]].forEach(pass => {
+      for (let band = 0; band < 5; band++) {
+        if (mine[band].length === 0) continue;
+        ctx.beginPath();
+        mine[band].forEach(i => {
+          const u = segs[i].u;
+          ctx.moveTo(u[0] * view.scale - view.offX, u[1] * view.scale - view.offY);
+          for (let k = 2; k < u.length; k += 2) ctx.lineTo(u[k] * view.scale - view.offX, u[k + 1] * view.scale - view.offY);
+        });
+        const gold = clamp(widthFor(band, zoom) + 1.2, 2.6, 5);
+        ctx.strokeStyle = pass[1];
+        ctx.lineWidth = gold + pass[2];
+        ctx.stroke();
+      }
+    });
+  }
   return { segments: count, perBand: perBand, styles: styles };
 }
 
@@ -1121,11 +1180,92 @@ function updatePointer(latlng) {
 }
 map.on("mousemove", e => {
   lastHover = e.latlng;
+  lastHoverEvent = e.originalEvent || null;
   if (hoverQueued) return;
   hoverQueued = true;
-  requestAnimationFrame(() => { hoverQueued = false; if (lastHover) updatePointer(lastHover); });
+  requestAnimationFrame(() => { hoverQueued = false; if (lastHover) { updatePointer(lastHover); updateTip(lastHover, lastHoverEvent); } });
 });
-map.on("mouseout", () => { lastHover = null; setPointer(false); });
+map.on("mouseout", () => { lastHover = null; setPointer(false); hideTip(); });
+
+// A small white box with a name next to the pointer, like the boxes that come up on the buttons. Street names show where the patch stops are not drawn yet
+// (zoom 13 up to the zoom where the stops start). The labels of saved streets, blocks and routes show at every zoom.
+const MAP_TIP_MIN_ZOOM = 13;
+const mapTip = el("div", "map-tip");
+mapTip.hidden = true;
+mapTip.setAttribute("aria-hidden", "true");           // it only repeats what a sighted reader points at
+map.getContainer().appendChild(mapTip);
+let savedHover = [], lastHoverEvent = null, mapDragging = false;     // savedHover: the lines of the saved streets, blocks and routes, with their labels (filled when the Saved layer is drawn)
+function hideTip() { if (!mapTip.hidden) mapTip.hidden = true; }
+map.on("dragstart", () => { mapDragging = true; hideTip(); });
+map.on("dragend", () => { mapDragging = false; });
+map.on("zoomstart", hideTip);
+map.getContainer().addEventListener("mouseover", ev => { if (ev.target.closest && ev.target.closest(".leaflet-marker-icon, .leaflet-popup, .leaflet-control")) hideTip(); });   // markers and pop-ups have their own words
+function tipName(id) {                                // a block's street name for the box, or null when it has none ("Voie Non-nommée" is not a name)
+  if (!info) return null;
+  const row = info.streets[String(id)], name = row ? row[infoFields.name] : "";
+  return name && !UNNAMED.test(name) ? name : null;
+}
+function nearestAmong(ids, latlng, maxMetres) {       // the nearest of these blocks to the pointer: { id, d } (d in metres), or null
+  const mLon = 111320 * Math.cos(latlng.lat * Math.PI / 180);
+  let best = null, bestDist = maxMetres;
+  ids.forEach(id => {
+    const f = shapes.get(id);
+    if (!f) return;
+    for (let i = 0; i + 3 < f.length; i += 2) {
+      const d = distToPiece((f[i] - latlng.lng) * mLon, (f[i + 1] - latlng.lat) * 111320, (f[i + 2] - latlng.lng) * mLon, (f[i + 3] - latlng.lat) * 111320);
+      if (d < bestDist) { bestDist = d; best = { id: id, d: d }; }
+    }
+  });
+  return best;
+}
+function savedLineAt(latlng, maxMetres) {             // the label of the saved line the pointer is on, or null
+  const mLon = 111320 * Math.cos(latlng.lat * Math.PI / 180);
+  let best = null, bestDist = maxMetres;
+  savedHover.forEach(h => h.paths.forEach(path => {
+    for (let i = 0; i + 1 < path.length; i++) {
+      const d = distToPiece((path[i][1] - latlng.lng) * mLon, (path[i][0] - latlng.lat) * 111320, (path[i + 1][1] - latlng.lng) * mLon, (path[i + 1][0] - latlng.lat) * 111320);
+      if (d < bestDist) { bestDist = d; best = h.text; }
+    }
+  }));
+  return best;
+}
+function tipTextAt(latlng) {
+  const mpp = metresPerPixel(latlng.lat);
+  if (state.savedOn && savedHover.length > 0) {       // on a saved street, block or route: its label, at any zoom
+    const text = savedLineAt(latlng, 7 * mpp);
+    if (text !== null) return text;
+  }
+  const reach = clamp(PICK_PX * 0.5 * mpp, 5, 60);    // the same reach as the pointing finger
+  if (state.savedOn && savedBoroughs.size > 0 && info) {   // on a gold line of a saved borough: its label, at any zoom
+    const hit = nearestStreet(latlng, reach, true);
+    const row = hit === null ? null : info.streets[String(hit)], b = row ? row[infoFields.borough] : null;
+    if (b !== null && savedBoroughs.has(b)) return "Saved borough: " + info.boroughs[b];
+  }
+  const z = map.getZoom();
+  if (z < MAP_TIP_MIN_ZOOM || z >= POINT_ZOOM || !info) return null;
+  let id = nearestStreet(latlng, reach, true);
+  if (state.street || state.pickedId !== null) {      // the orange line of the picked street or block also covers blocks with no stops (not drawn as street lines): when the pointer is nearer to it than to any other street, it counts
+    const mine = nearestAmong(state.street ? state.street.ids : [state.pickedId], latlng, reach);
+    const other = id === null ? null : nearestAmong([id], latlng, reach);
+    if (mine !== null && (other === null || mine.d <= other.d)) id = mine.id;
+  }
+  return id === null ? null : tipName(id);
+}
+function updateTip(latlng, ev) {
+  if (!ready || mapDragging || plan.pick || report.mode) { hideTip(); return; }
+  if (ev && ev.target && ev.target.closest && ev.target.closest(".leaflet-marker-icon, .leaflet-popup, .leaflet-control")) { hideTip(); return; }
+  const text = tipTextAt(latlng);
+  if (text === null) { hideTip(); return; }
+  if (mapTip.textContent !== text) mapTip.textContent = text;
+  mapTip.hidden = false;
+  const box = map.getContainer().getBoundingClientRect();
+  let x, y;
+  if (ev && typeof ev.clientX === "number") { x = ev.clientX - box.left; y = ev.clientY - box.top; }
+  else { const p = map.latLngToContainerPoint(latlng); x = p.x; y = p.y; }
+  const w = mapTip.offsetWidth, h = mapTip.offsetHeight;
+  mapTip.style.left = Math.max(4, Math.min(x + 14, box.width - w - 4)) + "px";                                  // to the lower right of the pointer, kept inside the map
+  mapTip.style.top = (y + 22 + h > box.height ? Math.max(4, y - h - 10) : y + 22) + "px";
+}
 
 // "2024", day 47  ->  "February 16, 2024"
 function dateFromDay(year, dayOfYear) {
@@ -1141,7 +1281,9 @@ function stackAt(d) {
 // the map slides a little so the whole pop-up fits. A very tall pop-up on a short map scrolls inside itself.
 function popupFit() {
   const box = map.getContainer().getBoundingClientRect(), bar = $("map-search").getBoundingClientRect();
-  const top = Math.max(76, Math.round(bar.bottom - box.top) + 12);
+  const tip = $("report-banner");
+  const clearTip = tip.hidden ? 0 : Math.round(tip.getBoundingClientRect().bottom - box.top) + 8;     // while the report tip is showing, pop-ups also stay below it
+  const top = Math.max(76, Math.round(bar.bottom - box.top) + 12, clearTip);
   return { autoPanPaddingTopLeft: [12, top], autoPanPaddingBottomRight: [12, 12], maxHeight: Math.max(140, Math.round(box.height) - top - 70) };
 }
 
@@ -1161,7 +1303,7 @@ function openStopPopup(stack, lat, lon) {
   });
   if (stack.length > 6) box.appendChild(el("p", "", "and " + (stack.length - 6) + " more"));
   const keep = el("p", "keep");
-  keep.appendChild(spotButton(stack));                         // a star: keeps this spot in the Saved box
+  keep.appendChild(spotButton(stack));                         // a bookmark: keeps this spot in the Saved box
   box.appendChild(keep);
   const link = el("a", "", "About this data");
   link.href = SOURCE_URL;
@@ -1175,6 +1317,7 @@ function openStopPopup(stack, lat, lon) {
 
 map.on("click", function (e) {
   if (plan.pick) { pickPoint(e.latlng); return; }       // picking a start or an end for the route: this click is for that
+  if (report.mode) { placeReport(e.latlng); return; }  // reporting a pothole: this click is for that
   if (!ready) return;
   const mpp = metresPerPixel(e.latlng.lat);
   const dot = nearestDot(e.latlng, Math.max(state.size + 3, 10) * mpp);   // a dot first (only drawn at street level)
@@ -1235,7 +1378,14 @@ function selectNamedStreet(item, keepView) { // a whole street, picked in the se
   state.pickedId = null;
   map.closePopup();
   highlight();
-  if (!keepView) map.fitBounds(state.street.bounds, { padding: [40, 40], maxZoom: 17 });
+  if (!keepView) {
+    let view = state.street.bounds;
+    if (state.borough !== null && index && item.b !== state.borough) {     // the street lies in another borough than the picked one: the map shows both, so the picked borough stays in the back with the street on top of it
+      const b = index.byBorough[state.borough].box;
+      view = L.latLngBounds([[Math.min(box[0], b[0]), Math.min(box[1], b[1])], [Math.max(box[2], b[2]), Math.max(box[3], b[3])]]);
+    }
+    map.fitBounds(view, { padding: [40, 40], maxZoom: 17 });
+  }
   renderAll();
 }
 
@@ -1244,7 +1394,7 @@ function showNoStreet() {
   state.street = null;
   clearSearchBox();
   highlight();
-  renderAll("No street within reach of that click. Zoom in and click on a street.");
+  renderAll("No street within reach of that click. Click directly on a dark highlighted street line on the map.");
 }
 
 function fitBoroughs() {           // zoom to the picked borough, and to the compared one as well when there is one
@@ -1282,6 +1432,28 @@ function showWholeArea() {         // what the "Show whole area" button does: a 
   restyleStreets();
   map.fitBounds(ISLAND);
   renderAll();
+}
+
+function clearSelection() {        // the "Clear" link in the Selected area box. With a street or block picked inside a picked borough, only the street or block goes and the borough stays (Clear again takes the borough). Otherwise the same reset as "Show whole area", except that the map stays where it is.
+  const keepBorough = state.borough !== null && (state.pickedId !== null || state.street !== null);
+  state.pickedId = null;
+  state.street = null;
+  if (!keepBorough) {
+    state.borough = null;
+    state.compare = null;
+    $("borough").value = "";
+  }
+  clearSearchBox();
+  highlight();
+  map.closePopup();
+  fillCompareMenu();
+  restyleStreets();
+  if (keepBorough && !boroughOnScreen()) fitBoroughs();     // the picked street was somewhere else: bring the borough back into the map window
+  renderAll();
+}
+function boroughOnScreen() {       // does the picked borough show in the map window now (even partly)?
+  const b = index.byBorough[state.borough].box, view = map.getBounds();
+  return view.intersects(L.latLngBounds([[b[0], b[1]], [b[2], b[3]]]));
 }
 
 // ============================================================
@@ -1504,19 +1676,24 @@ function renderPanel(message) {
     }
   }
 
-  // a street is picked: a link to see its whole borough (picking a street never changes the Borough menu by itself)
+  // the links under the facts: the whole borough of a picked street (picking a street never changes the Borough menu by itself), and the two dashboards further down
   const more = $("panel-more");
   more.textContent = "";
-  more.hidden = true;
   const linkBorough = street ? street.boroughIndex : facts ? facts.boroughIndex : null;
   if (linkBorough !== null && info.boroughs[linkBorough] !== "Other town" && state.borough !== linkBorough && index && index.byBorough[linkBorough].bounds) {
     const button = el("button", "linkbtn", "See the rest of " + info.boroughs[linkBorough]);
     button.type = "button";
     button.addEventListener("click", () => selectBorough(linkBorough));
     more.appendChild(button);
-    more.hidden = false;
-    more.style.margin = "12px 0 0";
   }
+  const dashText = "See monthly stats and street ranking" + (kind === "street" || kind === "block" ? ": " + scopeName() : kind === "borough" ? " for the selected borough" : "");     // for a picked street or block the link names it, for a borough it says "the selected borough" (the borough's name is already in the title), because both dashboards then show that street or borough
+  const dash = el("button", "linkbtn", dashText);      // one link for both dashboards: they sit side by side under the map
+  dash.type = "button";
+  dash.id = "panel-dash";
+  dash.addEventListener("click", scrollToDashboards);
+  more.appendChild(dash);
+  more.className = "panel-links" + (kind === "island" ? "" : " is-dotted");      // under a picked street, block or borough each link starts with an orange dot, so two links never read as one long line
+  more.hidden = false;
 
   let note = "One stop can cover several potholes. Each stop is placed on the nearest street. Repairs the boroughs do themselves are not in the City's file.";
   if (kind === "island" && summary) {
@@ -1667,6 +1844,7 @@ function renderMonthly() {
 function renderRank() {
   const list = $("rank-list");
   list.textContent = "";
+  $("rank-see-map").hidden = scopeKind() === "island" || scopeKind() === "borough";      // "Show on map" is there while a street or a block is picked; with the whole Island or a borough alone the line under the list ("Click a street on the map...") already points to the map
   const sub = $("rank-sub");
   if (!ready || !info || !index) {
     sub.textContent = "Top " + TOP_STREETS + " streets";
@@ -2203,6 +2381,15 @@ function scrollToMap() {                     // scroll so the whole map window i
   const y = Math.max(0, box.top + window.scrollY - (spare > 0 ? spare / 2 : 8));
   window.scrollTo({ top: y, behavior: motion });
 }
+function scrollToDashboards() {              // the "See monthly stats and street ranking" link: the heading of the two dashboards at the top of the screen, and the keyboard focus there too
+  const box = document.querySelector(".glance");
+  if (!box) return;
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  box.scrollIntoView({ behavior: motion, block: "start" });
+  const head = $("glance-h");
+  head.tabIndex = -1;
+  head.focus({ preventScroll: true });
+}
 function showRouteInView() {                 // a route was found: the lower part of the map (with the whole route) and the route cards on screen together
   const res = plan.result;
   if (!res) return;
@@ -2332,6 +2519,7 @@ function chooseMatch(end, pick) {            // the reader prefers another match
 function bothFilled() { return $("route-from").value.trim() !== "" && $("route-to").value.trim() !== ""; }
 
 function startPick(end) {                    // "pick on the map": the next click on the map sets that end
+  stopReporting();                           // one kind of map click at a time
   plan.pick = end;
   document.querySelectorAll(".route-pick").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.end === end)));
   map.getContainer().classList.add("is-picking");
@@ -2386,11 +2574,19 @@ function rememberPlaces() {                  // after a route was found: its two
   });
   savePlaces(list.slice(0, RECENT_MAX));
 }
-function forgetPlaces() {                    // the "Clear" link in the list
+function forgetPlaces() {                    // the "Delete all" button in the list
   savePlaces([]);
   closePlaces("from");
   closePlaces("to");
-  $("route-live").textContent = "Recent places cleared.";
+  $("route-live").textContent = "Recent places deleted.";
+}
+function forgetOnePlace(end, p) {            // the bin on one row (or the Delete key on the highlighted row): only that place goes, from both lists
+  savePlaces(loadPlaces().filter(q => placeKey(q) !== placeKey(p)));
+  const other = end === "from" ? "to" : "from";
+  if (!$("route-" + other + "-drop").hidden) openPlaces(other);
+  openPlaces(end);
+  const left = loadPlaces().length;
+  $("route-live").textContent = p.label.split(", ")[0] + " deleted. " + (left === 0 ? "No recent places left." : left + (left === 1 ? " recent place left." : " recent places left."));
 }
 function placesFor(end) {                    // the whole list while the box is empty or shows a place already found, otherwise the ones that match what is typed
   const typed = $("route-" + end).value.trim(), cur = plan.ends[end], all = loadPlaces();
@@ -2428,6 +2624,10 @@ function openPlaces(end) {
     row.setAttribute("aria-selected", "false");
     row.appendChild(el("span", "so-name", parts[0]));
     if (parts.length > 1) row.appendChild(el("span", "so-sub", parts.slice(1).join(", ")));
+    row.classList.add("has-del");
+    const del = deleteButton("Delete " + p.label + " from the recent places");
+    del.addEventListener("click", e => { e.stopPropagation(); forgetOnePlace(end, p); });
+    row.appendChild(del);
     row.addEventListener("mousedown", e => e.preventDefault());       // keep the cursor in the box, so the list does not close before the click lands
     row.addEventListener("mousemove", () => { if (placeBox[end].active !== i) setActivePlace(end, i); });
     row.addEventListener("click", () => choosePlace(end, p));
@@ -2570,6 +2770,11 @@ function setupRoute() {
       } else if (e.key === "Enter" && open && box.active >= 0 && box.active < n) {
         e.preventDefault();                                        // Enter on a highlighted place picks it; otherwise Enter finds the routes
         choosePlace(end, box.shown[box.active]);
+      } else if (e.key === "Delete" && open && box.active >= 0 && box.active < n) {
+        e.preventDefault();                                        // Delete on a highlighted place removes it, like the bin
+        const at = box.active;
+        forgetOnePlace(end, box.shown[at]);
+        if (placeBox[end].shown.length > 0) setActivePlace(end, Math.min(at, placeBox[end].shown.length - 1));
       } else if (e.key === "Escape" && open) {
         e.preventDefault();
         closePlaces(end);
@@ -2596,6 +2801,7 @@ function setupRoute() {
   $("route-clear").addEventListener("click", clearRoute);
   $("route-see-map").addEventListener("click", showRouteInView);
   $("explore-see-map").addEventListener("click", showMapInView);
+  $("rank-see-map").addEventListener("click", showMapInView);       // the same "Show on map" as in the Explore card
   $("route-jump").addEventListener("click", () => $("route-h").scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }));
 }
 
@@ -2618,8 +2824,14 @@ let liveSpotButtons = [];                   // the Save buttons of the pop-up th
 let handoff = readHandoff();                // an item the My Saves page asked this page to show: map.html#saved=<id>
 let toastTimer = 0;
 
-const starIcon = on => Saved.icon("star", { on: on });
+const bookmarkIcon = on => Saved.icon("bookmark", { on: on });
 function setSaveButton(button, icon, text) { button.textContent = ""; button.append(icon, document.createTextNode(" " + text)); }
+function setBoxedUnsave(button, icon, lead, word) {   // "Saved." and then Unsave in a box with the bookmark first (also the saved routes). The words read: "Saved. Unsave".
+  button.textContent = "";
+  const box = el("span", "rm-box");
+  box.append(Saved.bookmarkIcon(), document.createTextNode(word));
+  button.append(icon, document.createTextNode(" " + lead + " "), box);
+}
 const cleanEnd = Saved.cleanEnd, validEnd = Saved.validEnd;
 function loadSaved() { saved = Saved.load(); }
 function persistSaved() { return Saved.persist(saved); }   // false when the browser refuses to keep it
@@ -2664,33 +2876,57 @@ function middleOf(path) {                   // the point halfway along a line (w
   const t = len[i] === len[i - 1] ? 0 : (half - len[i - 1]) / (len[i] - len[i - 1]);
   return [flat[i - 1][0] + (flat[i][0] - flat[i - 1][0]) * t, flat[i - 1][1] + (flat[i][1] - flat[i - 1][1]) * t];
 }
+function tipPlace(e) {                      // a route end in the hover label: the short name of the place, or Point (lat, lon) for a pin on the map or typed coordinates
+  if (/^(Pin on the map|Point)\b/.test(e.label)) return "Point (" + Number(e.lat).toFixed(5) + ", " + Number(e.lon).toFixed(5) + ")";
+  return Saved.shortPlace(e.label);
+}
 function drawSavedLayer() {                 // spot: star badge. block: gold line with a road badge. street: striped line. route: gold line along the fastest route, a start ring and a finish flag.
   savedLayer.clearLayers();
+  savedHover = [];                          // the labels for the pointer: one entry per saved line
+  const before = Array.from(savedBoroughs).sort().join();
+  savedBoroughs = new Set();                // a saved borough is drawn on the streets' own canvas (gold over its street lines), so here it only needs to be known
+  if (state.savedOn && info) saved.forEach(item => { if (item.type === "borough") { const b = info.boroughs.indexOf(item.name); if (b >= 0) savedBoroughs.add(b); } });
+  if (ready && Array.from(savedBoroughs).sort().join() !== before) restyleStreets();
   if (!state.savedOn) return;
   const common = { pane: "saved", renderer: savedRenderer, interactive: false, lineCap: "round", lineJoin: "round" };
-  const line = (paths, fill, thin) => {     // a dark (or, on the dark map, cream) edge under the gold or striped centre
+  const line = (paths, fill, thin, dashed) => {     // a dark (or, on the dark map, black) edge under the gold or striped centre. dashed: the gold is cut into short rounded dashes, the edge stays whole
     L.polyline(paths, Object.assign({ color: palette.savedCase, weight: thin ? 10 : 12, opacity: 1 }, common)).addTo(savedLayer);
-    L.polyline(paths, Object.assign({ color: fill, weight: thin ? 6 : 8, opacity: 1 }, common)).addTo(savedLayer);
+    L.polyline(paths, Object.assign({ color: fill, weight: thin ? 6 : 8, opacity: 1 }, common, dashed ? { dashArray: "8 12" } : {})).addTo(savedLayer);
   };
   const mark = (icon, latlng, text, item, offset) => L.marker(latlng, { icon: icon, title: text, alt: text, riseOnHover: true, zIndexOffset: offset || 0 }).on("click", () => openSaved(item)).addTo(savedLayer);
-  saved.forEach(item => {
+  // Where saved things lie over each other, from the bottom: a borough (on the streets' canvas, under all of this), a route, a street, a block, a spot on top.
+  // Each kind is drawn after the one below it (the sort keeps the list's own order within a kind).
+  const LAYER = { route: 0, street: 1, block: 2, point: 3 };
+  saved.filter(item => item.type !== "borough").sort((a, b) => LAYER[a.type] - LAYER[b.type]).forEach(item => {
     const name = Saved.title(item);
     if (item.type === "point") {
       mark(starMark, [item.lat, item.lon], "Saved spot: " + name, item, 300);
     } else if (item.type === "route") {
-      const ends = item.line ? [item.line[0], item.line[item.line.length - 1]] : [[item.from.lat, item.from.lon], [item.to.lat, item.to.lon]];
-      if (item.line) line(item.line, palette.saved, false);
-      mark(ringMark, ends[0], "Saved route, start: " + item.from.label, item, 200);
-      mark(flagMark, ends[1], "Saved route, end: " + item.to.label, item, 250);
+      const lines = Saved.routeLines(item);       // Route A (solid) and/or Route B (dashed), whichever the reader kept
+      const ends = lines.length > 0 ? lines.map(l => [l.line[0], l.line[l.line.length - 1]]) : [[[item.from.lat, item.from.lon], [item.to.lat, item.to.lon]]];
+      [...lines].reverse().forEach(l => line(l.line, palette.saved, false, l.name === "B"));     // the dashed one first, so the solid one lies on top where they overlap
+      const routeText = "Saved route: from " + tipPlace(item.from) + " to " + tipPlace(item.to);
+      lines.forEach(l => savedHover.push({ text: routeText, paths: [l.line] }));
+      const near = (p, q) => Math.hypot((p[0] - q[0]) * M_LAT, (p[1] - q[1]) * M_LON) < 8;
+      ends.forEach((e, k) => {                    // a start ring and a finish flag at the ends of each kept route (one pair where both routes share their ends)
+        if (k > 0 && near(e[0], ends[0][0]) && near(e[1], ends[0][1])) return;
+        mark(ringMark, e[0], "Saved route, start: " + item.from.label, item, 100);
+        mark(flagMark, e[1], "Saved route, end: " + item.to.label, item, 110);
+      });
     } else if (item.type === "block") {
       if (ready && shapes.has(item.block)) {
         const path = latlngsOf(item.block);
         line(path, palette.saved, false);
-        mark(roadMark, middleOf(path), "Saved street block: " + name, item, 150);
+        savedHover.push({ text: "Saved street block: " + name, paths: [path] });
+        mark(roadMark, middleOf(path), "Saved street block: " + name, item, 200);
       }
     } else if (item.type === "street") {
       const row = info ? searchLookup.get(item.id) : null;
-      if (row) line(row.ids.filter(id => shapes.has(id)).map(latlngsOf), "url(#wth-hazard)", false);
+      if (row) {
+        const paths = row.ids.filter(id => shapes.has(id)).map(latlngsOf);
+        line(paths, "url(#wth-hazard)", false);
+        savedHover.push({ text: "Saved street: " + item.name, paths: paths });
+      }
     }
   });
   ensureHazard();
@@ -2750,6 +2986,10 @@ function currentSavable() {                 // what the button in the Selected a
     const facts = streetFacts(state.pickedId), t = totals.get(state.pickedId) || [0, 0, 0, 0, 0];
     return { id: "b|" + state.pickedId, noun: "block", item: { type: "block", id: "b|" + state.pickedId, block: state.pickedId, name: facts ? facts.name : "", borough: facts ? facts.borough : "", length: facts ? Math.round(facts.length) : null, counts: t.slice() } };
   }
+  if (kind === "borough" && info && index && info.boroughs[state.borough] !== "Other town") {
+    const name = info.boroughs[state.borough], entry = index.byBorough[state.borough], id = "borough|" + name;
+    return { id: id, noun: "borough", item: { type: "borough", id: id, name: name, length: Math.round(entry.lengthM), counts: entry.byYear.slice(), blocks: entry.ids.length } };
+  }
   if (kind === "street" && info) {
     const borough = info.boroughs[state.street.boroughIndex], id = "street|" + state.street.name + "|" + borough;
     return { id: id, noun: "street", item: { type: "street", id: id, name: state.street.name, borough: borough, length: Math.round(state.street.lengthM), counts: state.street.byYear.slice(), blocks: state.street.ids.length } };
@@ -2757,11 +2997,18 @@ function currentSavable() {                 // what the button in the Selected a
   return null;
 }
 function updatePanelSave() {
-  const row = $("panel-save-row"), cand = currentSavable();
-  row.hidden = cand === null;
-  if (cand === null) return;
+  const row = $("panel-save-row"), cand = currentSavable(), kind = scopeKind();
+  row.hidden = kind === "island";           // a picked borough, street or block has a row: Clear, and (for a street or block) the Save button before it
+  $("panel-save").hidden = cand === null;
+  const clear = $("panel-clear");           // what Clear does depends on what is picked
+  const text = kind === "borough" ? "Clear the borough and go back to the whole Island. The map stays where it is." : state.borough !== null ? "Clear the " + (kind === "block" ? "block" : "street") + ". The borough stays picked and the map stays where it is." : "Clear the selection and go back to the whole Island. The map stays where it is.";
+  clear.title = text;
+  clear.setAttribute("aria-label", text.replace(" The map stays where it is.", "").replace(" The borough stays picked and the map stays where it is.", ". The borough stays picked."));
+  if (cand === null) { $("panel-saved-street").hidden = true; return; }
   const on = isSaved(cand.id);
-  setSaveButton($("panel-save"), starIcon(on), on ? "Saved. Press to remove" : "Save this " + cand.noun);
+  if (on) setBoxedUnsave($("panel-save"), bookmarkIcon(true), "Saved.", "Unsave");          // "Saved." and then Unsave in a box, bookmark first
+  else setSaveButton($("panel-save"), bookmarkIcon(false), "Save this " + cand.noun);
+  $("panel-save").classList.toggle("has-box", on);
   const link = $("panel-saved-street"), owner = cand.noun === "block" ? savedStreetOf(state.pickedId) : null;    // a block on a saved street: offer the whole street
   link.hidden = owner === null;
   link.textContent = "";
@@ -2800,23 +3047,110 @@ function simplifyLine(coords, maxPoints) {  // the same line with fewer points (
   while (out.length > maxPoints && tol < 400) { out = thin(tol); tol *= 1.6; }
   return out.map(p => [Number(p[0].toFixed(5)), Number(p[1].toFixed(5))]);
 }
-async function routeSnapshot(res) {         // what a saved route keeps: the fastest route's line, and each route's time, length and stops over all five years
+async function routeSnapshot(res, pick) {   // what a saved route keeps: for each chosen route (0 = Route A, 1 = Route B) its line, time, length and stops over all five years
   let lost = false;
   try { await Promise.all(YEARS.filter(y => !pointData[y]).map(y => loadYear(y))); } catch (err) { lost = true; }
   if (YEARS.some(y => !pointData[y])) lost = true;               // a year that could not load would make the count too low, so no count is kept
-  const routes = res.shown.map(r => {
+  const routes = pick.map(i => {
+    const r = res.shown[i];
     let stops = 0;
     if (!lost) YEARS.forEach(y => { if (r.counts[y] === undefined) r.counts[y] = countAlong(r, y); stops += r.counts[y]; });
-    return { dur: Math.round(r.dur), dist: Math.round(r.dist), stops: lost ? null : stops };
+    return { name: "AB"[i], dur: Math.round(r.dur), dist: Math.round(r.dist), stops: lost ? null : stops, line: simplifyLine(r.coords, 140) };
   });
-  return { routes: routes, line: simplifyLine(res.shown[0].coords, 140) };
+  return { routes: routes };
 }
-function updateRouteSave() {
+function savedRouteNames() {                // which routes of the trip on show are saved: [], ["A"], ["B"] or ["A", "B"]
+  const r = currentRoute();
+  if (!r) return [];
+  const have = saved.find(s => s.id === r.id);
+  if (!have) return [];
+  return have.routes ? have.routes.map(x => x.name) : ["A"];
+}
+function mergeRoutes(old, add) {            // the kept routes of a trip plus newly kept ones (a route kept again is replaced), Route A first
+  const by = new Map((old || []).map(x => [x.name, x]));
+  add.forEach(x => by.set(x.name, x));
+  return ["A", "B"].filter(n => by.has(n)).map(n => by.get(n));
+}
+async function saveRoutes(names) {          // names: ["A"], ["B"] or ["A", "B"]
+  const r = currentRoute(), res = plan.result;
+  if (!r || !res) return;
+  const pick = names.map(n => "AB".indexOf(n)).filter(i => i >= 0 && i < res.shown.length);
+  if (pick.length === 0) return;
+  setRouteSaveBusy(true);                   // counting the stops along the routes for all five years takes a moment
+  try {
+    const snap = await routeSnapshot(res, pick);
+    if (plan.result !== res) return;        // the reader planned another trip meanwhile: nothing is saved
+    const have = saved.find(s => s.id === r.id);
+    if (!have) { addSaved(Object.assign(r, snap)); return; }
+    have.routes = mergeRoutes(have.routes, snap.routes);                 // the trip is saved already: the other route joins it
+    have.line = null;
+    afterSavedChange("Saved " + (pick.length === 2 ? "both routes" : "route " + names[0]) + " of " + Saved.title(have) + ".");
+    if (!state.savedOn) {                   // saving switches the Saved layer on, and the box of newest saves opens with it
+      setSavedLayer(true, { tray: true });
+      $("saved-live").textContent = "Saved " + (pick.length === 2 ? "both routes" : "route " + names[0]) + " of " + Saved.title(have) + ". Saved places are now on the map, with a box of your newest saves.";
+      keepMapInView(true);
+    }
+  } finally { setRouteSaveBusy(false); }
+}
+function removeRoutes(names) {              // takes the named routes out of the saved trip; a trip with no route left goes from the list
+  const r = currentRoute();
+  if (!r) return;
+  const have = saved.find(s => s.id === r.id);
+  if (!have) return;
+  const left = (have.routes || [{ name: "A" }]).filter(x => !names.includes(x.name));
+  if (left.length === 0) { removeSaved(have.id); return; }
+  have.routes = left;
+  afterSavedChange("Removed " + (names.length === 2 ? "both routes" : "route " + names[0]) + " of " + Saved.title(have) + " from saved.");
+}
+function setRouteSaveBusy(busy) { $("route-save").disabled = busy; document.querySelectorAll("#route-save-menu .save-opt").forEach(b => { b.disabled = busy; }); }
+function caretIcon() {                      // the small arrow that says "this opens a menu"
+  const icon = svg("svg", { "class": "caret", viewBox: "0 0 12 12", "aria-hidden": "true", focusable: "false" });
+  icon.appendChild(svg("path", { d: "M2 4.2l4 3.8 4-3.8" }));
+  return icon;
+}
+function updateRouteSave() {                // two routes: a button with a small menu (Save route A, Save route B, Save both routes). One route: a plain Save button
   const item = currentRoute(), button = $("route-save");
   button.hidden = item === null;
-  if (item === null) return;
-  const on = isSaved(item.id);
-  setSaveButton(button, starIcon(on), on ? "Saved. Remove" : "Save route");
+  if (item === null) { closeSaveMenu(false); return; }
+  const have = savedRouteNames(), two = plan.result.shown.length > 1, on = have.length > 0;
+  const both = have.includes("A") && have.includes("B");
+  const label = !on ? "Save route" : both ? "Saved: both routes" : "Saved: route " + have[0];
+  if (on && !two) setBoxedUnsave(button, bookmarkIcon(on), "Saved.", "Unsave");
+  else setSaveButton(button, bookmarkIcon(on), label);
+  button.classList.toggle("has-box", on && !two);
+  if (!two) {
+    closeSaveMenu(false);
+    button.removeAttribute("aria-haspopup");
+    button.removeAttribute("aria-expanded");
+    return;
+  }
+  button.append(caretIcon());
+  button.setAttribute("aria-haspopup", "menu");
+  button.setAttribute("aria-expanded", String(!$("route-save-menu").hidden));
+  const fill = (id, saved, lead, word, textOff) => { const b = $(id); if (saved) setBoxedUnsave(b, bookmarkIcon(true), lead, word); else setSaveButton(b, bookmarkIcon(false), textOff); };
+  fill("route-save-a", have.includes("A"), "Route A saved.", "Unsave", "Save route A");
+  fill("route-save-b", have.includes("B"), "Route B saved.", "Unsave", "Save route B");
+  fill("route-save-ab", both, "Both saved.", "Unsave both", "Save both routes");
+}
+function saveMenuItems() { return [...document.querySelectorAll("#route-save-menu .save-opt")]; }
+function openSaveMenu() {
+  if ($("route-save").hidden || $("route-save").disabled) return;
+  $("route-save-menu").hidden = false;
+  $("route-save").setAttribute("aria-expanded", "true");
+  saveMenuItems().forEach(b => { b.tabIndex = -1; });
+  saveMenuItems()[0].focus();
+}
+function closeSaveMenu(giveFocus) {
+  const menu = $("route-save-menu");
+  if (menu.hidden) return;
+  menu.hidden = true;
+  $("route-save").setAttribute("aria-expanded", "false");
+  if (giveFocus) $("route-save").focus();
+}
+function chooseSaveOption(pick) {           // "A", "B" or "AB": an option that is saved already takes the route out, the others put it in
+  closeSaveMenu(true);
+  const names = pick.split(""), have = savedRouteNames();
+  if (names.every(n => have.includes(n))) removeRoutes(names); else saveRoutes(names);
 }
 function refreshSaveButtons() {
   updatePanelSave();
@@ -2835,7 +3169,15 @@ function addSaved(item) {
   item.at = Date.now();                     // the day it was saved, shown on its card
   saved.unshift(item);
   afterSavedChange("Saved " + Saved.title(item) + ".");
+  if (!state.savedOn) {                     // saving something switches the Saved layer on, so the reader sees it on the map straight away, and the box of newest saves opens with it
+    setSavedLayer(true, { tray: true });
+    $("saved-live").textContent = "Saved " + Saved.title(item) + ". Saved places are now on the map, with a box of your newest saves.";
+    keepMapInView(item.type === "route");
+  }
   return true;
+}
+function keepMapInView(isRoute) {           // the box of newest saves has just opened above the map and pushed it down: bring the reader back to the map (a saved route goes back to the route view: the route and the route cards)
+  if (isRoute && plan.result) showRouteInView(); else scrollToMap();
 }
 function removeSaved(id) {
   const item = saved.find(s => s.id === id);
@@ -2874,7 +3216,11 @@ function spotButton(stack) {
   const button = el("button", "save-spot");
   button.type = "button";
   const lat = stack[0][1], lon = stack[0][0];
-  button.repaint = () => { const on = findSpot(lat, lon) !== null; setSaveButton(button, starIcon(on), on ? "Saved. Press to remove" : "Save this spot"); };
+  button.repaint = () => {
+    const on = findSpot(lat, lon) !== null;
+    if (on) setBoxedUnsave(button, bookmarkIcon(true), "Saved.", "Unsave"); else setSaveButton(button, bookmarkIcon(false), "Save this spot");
+    button.classList.toggle("has-box", on);
+  };
   button.addEventListener("click", async () => {
     const have = findSpot(lat, lon);
     if (have) { removeSaved(have.id); return; }
@@ -2925,6 +3271,13 @@ function openSaved(item) {
     scrollToMap();
     return;
   }
+  if (item.type === "borough") {
+    const b = info ? info.boroughs.indexOf(item.name) : -1;
+    if (b < 0 || !index || !index.byBorough[b].bounds) { savedMessage(info ? "That borough is not in the data any more." : "The street names are still loading. Try again in a moment."); return; }
+    selectBorough(b);
+    scrollToMap();
+    return;
+  }
   const row = searchLookup.get(item.id);
   if (!row) { savedMessage(info ? "That street is not in the data any more." : "The street names are still loading. Try again in a moment."); return; }
   showStreetRow(row);
@@ -2967,18 +3320,24 @@ function setupSaved() {
   loadSaved();
   if (!cameBack()) rememberTray(false);     // a fresh visit never inherits the box of an earlier one
   $("panel-save").addEventListener("click", () => { const c = currentSavable(); if (c) toggleSaved(c.item); });
-  $("route-save").addEventListener("click", async () => {
-    const r = currentRoute();
-    if (!r) return;
-    if (isSaved(r.id)) { removeSaved(r.id); return; }
-    const res = plan.result, button = $("route-save");
-    button.disabled = true;                 // counting the stops along the routes for all five years takes a moment
-    try {
-      const snap = await routeSnapshot(res);
-      if (plan.result !== res) return;      // the reader planned another trip meanwhile: nothing is saved
-      addSaved(Object.assign(r, snap));
-    } finally { button.disabled = false; }
+  $("panel-clear").addEventListener("click", clearSelection);
+  $("route-save").addEventListener("click", () => {
+    if (!plan.result) return;
+    if (plan.result.shown.length > 1) { if ($("route-save-menu").hidden) openSaveMenu(); else closeSaveMenu(true); return; }
+    chooseSaveOption("A");                  // only one route was found: the button saves it, or takes it out again
   });
+  $("route-save").addEventListener("keydown", e => { if (e.key === "ArrowDown" && plan.result && plan.result.shown.length > 1) { e.preventDefault(); openSaveMenu(); } });
+  saveMenuItems().forEach(b => b.addEventListener("click", () => chooseSaveOption(b.dataset.pick)));
+  $("route-save-menu").addEventListener("keydown", e => {
+    const items = saveMenuItems(), at = items.indexOf(document.activeElement);
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSaveMenu(true); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); items[(at + 1) % items.length].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); items[(at - 1 + items.length) % items.length].focus(); }
+    else if (e.key === "Home") { e.preventDefault(); items[0].focus(); }
+    else if (e.key === "End") { e.preventDefault(); items[items.length - 1].focus(); }
+    else if (e.key === "Tab") closeSaveMenu(false);
+  });
+  document.addEventListener("click", e => { if (!$("route-save-menu").hidden && !$("route-save-wrap").contains(e.target)) closeSaveMenu(false); });
   $("panel-saved-street").addEventListener("click", () => {
     const owner = savedStreetOf(state.pickedId);
     if (owner) showStreetRow(owner.row);
@@ -3006,7 +3365,7 @@ function readLastVisit() {                  // null when nothing usable is store
   try {
     const v = JSON.parse(localStorage.getItem(LAST_KEY));
     if (!v || typeof v !== "object") return null;
-    const out = { years: null, view: null, borough: null, compare: null, street: null, block: null, table: false, route: null, saved: false };
+    const out = { years: null, view: null, borough: null, compare: null, street: null, block: null, table: false, route: null, saved: false, reported: false };
     if (Array.isArray(v.years)) { const ys = v.years.filter(y => YEARS.includes(y)); if (ys.length > 0) out.years = ys; }   // an empty choice would show a blank map, so it is not brought back
     const w = v.view;
     if (w && isFinite(w.lat) && isFinite(w.lng) && isFinite(w.zoom) && w.lat > 45.2 && w.lat < 45.9 && w.lng > -74.3 && w.lng < -73.1 && w.zoom >= 9 && w.zoom <= 19) out.view = { lat: Number(w.lat), lng: Number(w.lng), zoom: Number(w.zoom) };
@@ -3016,6 +3375,7 @@ function readLastVisit() {                  // null when nothing usable is store
     if (Number.isInteger(v.block)) out.block = v.block;
     out.table = v.table === true;
     out.saved = v.saved === true;
+    out.reported = v.reported === true;
     if (v.route && typeof v.route === "object") out.route = v.route;
     return out;
   } catch (err) { return null; }
@@ -3040,6 +3400,7 @@ function writeLastVisit() {
       block: state.pickedId,
       table: $("monthly-toggle").getAttribute("aria-pressed") === "true",
       saved: state.savedOn,
+      reported: state.reportedOn,
       route: { from: $("route-from").value.slice(0, 200), to: $("route-to").value.slice(0, 200), mode: plan.mode, fromEnd: endData(plan.ends.from), toEnd: endData(plan.ends.to) }
     }));
   } catch (err) { /* storage is blocked: the page works, it just forgets */ }
@@ -3072,6 +3433,7 @@ function restoreSelection() {               // needs the street names: called on
     }
     if (last.table) $("monthly-toggle").click();
     if (last.saved) setSavedLayer(true, { tray: false });     // the saved places were on the map: they are again, but the box stays closed
+    if (last.reported) setReportedLayer(true);                 // the reported potholes were on the map: they are again (only if reporting is switched on)
   }
   lastVisit.ready = true;
 }
@@ -3092,7 +3454,317 @@ function restoreRoute(r) {                  // the fields and the way of travell
 }
 
 // ============================================================
-// 14. START
+// 14. REPORTED POTHOLES: readers add them, everyone sees them, anyone can take one off the map
+//     The shared list lives in Firebase (see reports.js). Nothing here runs, and the two buttons stay hidden,
+//     until the four values in firebase-config.js are filled in.
+// ============================================================
+const REPORT_NEAR_M = 40;             // a report must be within this many metres of a street
+const REPORT_SAME_M = 10;             // a click this close to an open report opens that report instead of making a second one
+const REPORT_ZOOM = 16;               // the reader must be zoomed in this far to place a report (a real spot, not a guess)
+const RP = {                          // every sentence the reporting feature shows, in one place
+  clickSpot: "Click the map on the exact spot of the pothole.",
+  zoomFirst: "Click near the pothole. The map zooms in, then click its exact spot.",
+  outside: "That spot is outside the Montréal area. Click closer to the Island.",
+  noStreet: "No street is near that spot. Click right on the road.",
+  loading: "Still loading the street names. Try again in a moment.",
+  already: "A reader already reported a pothole here. Its details are open.",
+  tooMany: "You have sent a lot of reports in the last hour. Please try again later.",
+  full: "The map is full right now. Mark some reports as patched to make room.",
+  thanks: "Thank you. Your report is on the map for everyone until it is patched.",
+  cantLoad: "The shared reports could not be loaded right now. Try again later.",
+  cantSend: "The report could not be sent. Check your connection and try again.",
+  cantChange: "That did not go through. Check your connection and try again.",
+  patched: "Thank you. It is marked patched and is gone from the map.",
+  removed: "The report was deleted and is gone from the map.",
+  askDelete: { title: "Delete this report?", text: "This pothole report will be taken off the map for everyone.", go: "Delete report" }
+};
+// The mini pothole: an orange map pin with a cracked hole in it. The shapes are traced from the design image,
+// in that picture's own numbers. The colours come from theme.css, so they follow light and dark mode.
+const PIN = {
+  body: "M215 281L143.1 182.5A90.2 90.2 0 1 1 288.2 183.4Z",
+  rim: "M294 135L264 107L258 104L248 91L239 91L212 108L204 108L182 98L173 98L165 102L141 129L137 136L138 146L141 156L167 182L177 182L206 166L256 175L260 170L289 142Z",
+  hole: "M269 139L245 114L202 116L167 132L168 135L193 150L240 155Z",
+  cracks: "M155.6 201.4L175.9 170.3M256.2 170.2L284.8 189.8M147.2 79.6L170 104.1M259.2 104.1L278.6 75.8"
+};
+const PIN_SHAPES = '<path class="rp-pin" d="' + PIN.body + '"/><path class="rp-rim" d="' + PIN.rim + '"/><path class="rp-hole" d="' + PIN.hole + '"/><path class="rp-crack" d="' + PIN.cracks + '"/>';
+const PIN_MARK = '<svg viewBox="116 36 200 282" aria-hidden="true" focusable="false"><ellipse class="rp-shadow" cx="216" cy="299.5" rx="65" ry="13.5"/><path class="rp-edge" d="' + PIN.body + '"/>' + PIN_SHAPES + '</svg>';   // on the map: the pin and its shadow
+const PIN_ICON = '<svg class="rp-ico" viewBox="114 29 204 264" aria-hidden="true" focusable="false"><path class="rp-edge" d="' + PIN.body + '"/>' + PIN_SHAPES + '</svg>';                                                       // in the buttons: the pin alone (behind it, a path for the white edge that only the orange Report button shows)
+const potholeIcon = L.divIcon({ className: "saved-mark report-mark", iconSize: [32, 45], iconAnchor: [16, 39], html: PIN_MARK });                                                      // the tip of the pin is the spot
+const reportLayer = L.layerGroup();                                     // the pins: only on the map while the Reported button is on
+const report = { mode: false, stop: null, list: [], loaded: false, temp: null, year: undefined, yearCells: null, tipClosed: false };   // year: undefined = still counting, null = not available, else this year's two totals
+let reportToastTimer = 0;
+
+const reportsOn = () => typeof Reports !== "undefined" && Reports.configured();
+const boroughWords = borough => borough === "Other town" ? "A separate town" : borough;
+const placeLine = (name, borough) => [name || "Unnamed street", borough === "Other town" ? "a separate town" : borough].filter(Boolean).join(", ");
+const whenLine = ms => new Date(ms).toLocaleDateString("en-CA", { year: "numeric", month: "long", day: "numeric" });
+
+function reportMessage(text) {              // a short note at the bottom of the screen
+  const box = $("report-toast");
+  clearTimeout(reportToastTimer);
+  box.textContent = text || "";
+  box.hidden = !text;
+  if (text) reportToastTimer = setTimeout(() => { box.hidden = true; }, 7000);
+}
+
+// ---------- the layer ----------
+function drawReports() {
+  reportLayer.clearLayers();
+  report.list.forEach(r => {
+    L.marker([r.lat, r.lon], { icon: potholeIcon, title: "Reported pothole: " + (r.street || "unnamed street"), alt: "Reported pothole", riseOnHover: true, zIndexOffset: 350 })
+      .on("click", () => openReport(r)).addTo(reportLayer);
+  });
+  $("reported-count").textContent = state.reportedOn && report.loaded ? "(" + report.list.length + ")" : "";
+}
+const mapFull = () => report.loaded && report.list.length >= Reports.MAX_SHOWN;   // the map draws at most this many open reports, so a new one could vanish unseen
+function startReports() {                   // starts listening: from now on the list updates by itself when anyone adds or closes a report
+  if (report.stop) return;
+  report.stop = Reports.subscribe(list => {
+    report.list = list;
+    report.loaded = true;
+    drawReports();
+    if (report.mode && mapFull()) { stopReporting(); reportMessage(RP.full); }     // the map filled up while the reader was reporting
+  }, err => {
+    console.warn("The reports could not be loaded:", err);
+    reportMessage(RP.cantLoad);
+    setReportedLayer(false);
+  }, totals => { report.year = totals; paintYear(); });
+  Reports.whoAmI().catch(() => {});         // so a pin the reader made earlier is known as theirs
+}
+function stopReports() {
+  if (report.stop) { report.stop(); report.stop = null; }
+  report.list = [];
+  report.loaded = false;
+  report.year = undefined;
+  report.yearCells = null;
+}
+function setReportedLayer(on) {
+  if (!reportsOn()) return;
+  state.reportedOn = on;
+  $("btn-reported").setAttribute("aria-pressed", String(on));
+  if (on) {
+    if (!map.hasLayer(reportLayer)) map.addLayer(reportLayer);
+    startReports();
+  } else {
+    if (map.hasLayer(reportLayer)) map.removeLayer(reportLayer);
+    stopReports();
+    stopReporting();
+  }
+  drawReports();
+  queueLastSave();
+}
+
+// ---------- this year's totals (shown at the bottom of a report's facts) ----------
+function yearText(which) {
+  if (report.year === undefined) return "Counting...";
+  if (report.year === null) return "Not available";
+  return String(report.year[which]);
+}
+function paintYear() {                       // a pop-up that is already open catches up when the totals arrive or change
+  if (!report.yearCells) return;
+  Object.keys(report.yearCells).forEach(k => { report.yearCells[k].textContent = yearText(k); });
+}
+
+// ---------- the pop-up box that asks again before something that cannot be undone ----------
+function askConfirm(o) {                     // o = { title, text, go }: resolves true only when the reader presses the orange button
+  const dlg = $("confirm-dialog"), go = $("confirm-go"), cancel = $("confirm-cancel");
+  if (typeof dlg.showModal !== "function") return Promise.resolve(window.confirm(o.title + " " + o.text + " This action cannot be undone."));   // a very old browser without the pop-up box
+  return new Promise(resolve => {
+    let yes = false;
+    const onGo = () => { yes = true; dlg.close(); };
+    const onCancel = () => dlg.close();
+    const onBackdrop = e => { if (e.target === dlg) dlg.close(); };             // a click on the dimmed page behind the box closes it
+    const onClose = () => {                                                       // Escape, Cancel, the backdrop and the orange button all end here
+      go.removeEventListener("click", onGo); cancel.removeEventListener("click", onCancel); dlg.removeEventListener("click", onBackdrop);
+      resolve(yes);
+    };
+    $("confirm-h").textContent = o.title;
+    $("confirm-p").textContent = o.text;
+    go.textContent = o.go;
+    go.addEventListener("click", onGo); cancel.addEventListener("click", onCancel); dlg.addEventListener("click", onBackdrop);
+    dlg.addEventListener("close", onClose, { once: true });
+    dlg.showModal();                                                              // the cursor starts on Cancel, the safe button
+  });
+}
+
+// ---------- reading a report ----------
+function openReport(r) {
+  const me = Reports.uid();
+  const sev = Reports.SEVERITIES.find(s => s.id === r.severity);
+  const yr = report.year ? report.year.year : new Date().getFullYear();
+  const cells = {};
+  const box = el("div", "stop-popup report-popup");
+  box.appendChild(el("strong", "", "Reported pothole"));
+  const facts = el("dl", "rp-facts");
+  [["Severity", sev ? sev.label : "Not given"],
+   ["Reported by", me !== null && r.by === me ? "You" : "An anonymous reader"],
+   ["Date added", r.at ? whenLine(r.at) : "Just now"],
+   ["Street", r.street || "Unnamed street"],
+   ["Borough", r.borough ? boroughWords(r.borough) : "Not given"],
+   ["Coordinates", r.lat.toFixed(4) + ", " + r.lon.toFixed(4)],
+   ["Reported in " + yr, yearText("reported")],        // this year's totals for the whole map, not just this spot
+   ["Patched in " + yr, yearText("patched")]
+  ].forEach((pair, i) => {
+    const dd = el("dd", "", pair[1]);
+    if (i === 6) cells.reported = dd;
+    if (i === 7) cells.patched = dd;
+    facts.append(el("dt", "", pair[0]), dd);
+  });
+  report.yearCells = cells;                  // so the two totals can update while the pop-up is open
+  box.appendChild(facts);
+  const err = el("p", "rp-error small");
+  err.hidden = true;
+  err.setAttribute("role", "alert");
+  const row = el("div", "rp-actions rp-boxes");
+  const act = (label, kind, work, thanks, ask) => {
+    const b = el("button", "rp-btn rp-" + kind);                    // two boxes of the same shape: Mark it patched (cream, no symbol) and Delete this report (orange, with the bin)
+    if (kind === "delete") b.append(Saved.binIcon());
+    b.append(document.createTextNode(label));
+    b.type = "button";
+    const go = () => {
+      row.querySelectorAll("button").forEach(x => { x.disabled = true; });
+      err.hidden = true;
+      work().then(() => { map.closePopup(); reportMessage(thanks); }).catch(e => {
+        console.warn("The change was not sent:", e);
+        row.querySelectorAll("button").forEach(x => { x.disabled = false; });
+        err.textContent = RP.cantChange;
+        err.hidden = false;
+      });
+    };
+    b.addEventListener("click", () => {
+      if (!ask) { go(); return; }
+      askConfirm(ask).then(yes => { if (yes) go(); else b.focus(); });          // Cancel: nothing changes and the cursor goes back to the button
+    });
+    row.appendChild(b);
+  };
+  act("Mark it patched", "patched", () => Reports.markPatched(r), RP.patched);
+  act("Delete this report", "delete", () => Reports.remove(r), RP.removed, RP.askDelete);
+  box.append(err, row, el("p", "small", "Reported by a reader, not checked by the City. Anyone can mark it patched or delete it."));
+  L.popup(Object.assign({ maxWidth: 290, offset: [0, -34] }, popupFit())).setLatLng([r.lat, r.lon]).setContent(box).openOn(map);
+}
+
+// ---------- making a report ----------
+function clearTemp() { if (report.temp) { map.removeLayer(report.temp); report.temp = null; } }
+function setReportBanner(text, feedback) {   // the little tip box under the Report button
+  if (feedback) report.tipClosed = false;    // a problem with the click is shown even if the X was pressed
+  $("report-banner-text").textContent = text;
+  $("report-banner").hidden = !report.mode || report.tipClosed;
+}
+function startReporting() {
+  if (!reportsOn()) return;
+  if (!Reports.allowed()) { reportMessage(RP.tooMany); return; }
+  if (mapFull()) { reportMessage(RP.full); return; }          // no room: say so, instead of saving a report that might not show
+  stopPick();
+  map.closePopup();
+  report.mode = true;
+  $("btn-report").setAttribute("aria-pressed", "true");
+  map.getContainer().classList.add("is-picking");
+  setReportedLayer(true);                    // the reader sees the reports already there, so no one is reported twice
+  report.tipClosed = false;
+  setReportBanner(map.getZoom() >= REPORT_ZOOM ? RP.clickSpot : RP.zoomFirst);
+  if (window.matchMedia("(max-width: 1000px)").matches) $("map").scrollIntoView({ behavior: "smooth", block: "center" });   // on a phone the map is above the buttons
+}
+function stopReporting() {
+  if (report.temp) map.closePopup();         // the "Report a pothole here?" question goes with it
+  clearTemp();
+  report.mode = false;
+  $("btn-report").setAttribute("aria-pressed", "false");
+  map.getContainer().classList.remove("is-picking");
+  report.tipClosed = false;
+  $("report-banner").hidden = true;
+}
+function placeReport(latlng) {               // the reader clicked the map while reporting
+  if (mapFull()) { stopReporting(); reportMessage(RP.full); return; }
+  if (!inArea(latlng.lat, latlng.lng)) { setReportBanner(RP.outside, true); return; }
+  if (!ready) { setReportBanner(RP.loading, true); return; }
+  if (map.getZoom() < REPORT_ZOOM) { map.setView(latlng, REPORT_ZOOM + 1); setReportBanner(RP.clickSpot); return; }
+  const same = report.list.find(r => metresBetween({ lat: r.lat, lon: r.lon }, { lat: latlng.lat, lon: latlng.lng }) <= REPORT_SAME_M);
+  if (same) { setReportBanner(RP.already, true); openReport(same); return; }
+  const id = nearestStreet(latlng, REPORT_NEAR_M, false);
+  const facts = id === null ? null : streetFacts(id);
+  if (id === null) { setReportBanner(RP.noStreet, true); return; }
+  if (!facts) { setReportBanner(RP.loading, true); return; }
+  setReportBanner(RP.clickSpot);
+  confirmReport(latlng, facts);
+}
+function confirmReport(latlng, facts) {
+  const box = el("div", "stop-popup report-popup");
+  box.appendChild(el("strong", "", "Report a pothole here?"));
+  box.appendChild(el("p", "rp-place", placeLine(facts.name, facts.borough)));
+  box.appendChild(el("p", "rp-ask", "How bad is it?"));
+  let chosen = null;
+  const go = el("button", "btn btn-dark", "Report it"), no = el("button", "btn", "Cancel");
+  go.type = no.type = "button";
+  go.disabled = true;                        // until the reader says how bad it is
+  const group = el("div", "rp-sev");
+  group.setAttribute("role", "radiogroup");
+  group.setAttribute("aria-label", "How bad is it?");
+  Reports.SEVERITIES.forEach(s => {
+    const b = el("button", "rp-opt");
+    b.type = "button";
+    b.dataset.id = s.id;
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", "false");
+    b.append(el("span", "rp-opt-name", s.label), el("span", "rp-opt-hint", s.hint));
+    b.addEventListener("click", () => {
+      chosen = s.id;
+      group.querySelectorAll(".rp-opt").forEach(o => o.setAttribute("aria-checked", String(o === b)));
+      go.disabled = false;
+    });
+    group.appendChild(b);
+  });
+  box.appendChild(group);
+  box.appendChild(el("p", "small", "Everyone who opens this map will see it until it is patched. No name or email is kept."));
+  const err = el("p", "rp-error small");
+  err.hidden = true;
+  err.setAttribute("role", "alert");
+  go.addEventListener("click", () => {
+    if (chosen === null) return;
+    go.disabled = no.disabled = true;
+    group.querySelectorAll(".rp-opt").forEach(o => { o.disabled = true; });
+    go.textContent = "Sending...";
+    err.hidden = true;
+    Reports.add({ lat: latlng.lat, lon: latlng.lng, street: facts.name, borough: facts.borough, severity: chosen }).then(() => {
+      stopReporting();
+      reportMessage(RP.thanks);
+    }).catch(e => {
+      console.warn("The report was not sent:", e);
+      go.disabled = no.disabled = false;
+      group.querySelectorAll(".rp-opt").forEach(o => { o.disabled = false; });
+      go.textContent = "Try again";
+      err.textContent = RP.cantSend;
+      err.hidden = false;
+    });
+  });
+  no.addEventListener("click", () => { map.closePopup(); clearTemp(); });
+  const row = el("div", "rp-actions");
+  row.append(go, no);
+  box.append(err, row);
+  L.popup(Object.assign({ maxWidth: 290, offset: [0, -34] }, popupFit())).setLatLng(latlng).setContent(box).openOn(map);
+  clearTemp();                               // after the pop-up opens: opening it closes the old one, which clears the pin
+  report.temp = L.marker(latlng, { icon: potholeIcon, interactive: false, keyboard: false, opacity: 0.7, zIndexOffset: 400 }).addTo(map);
+}
+
+function setupReports() {
+  if (!reportsOn()) return;                  // no Firebase values yet: the buttons stay hidden and the page works as before
+  $("btn-reported").insertAdjacentHTML("afterbegin", PIN_ICON);          // the mini pothole, drawn once here so the buttons and the map share it
+  $("btn-report").insertAdjacentHTML("afterbegin", PIN_ICON);
+  document.querySelector(".mapwrap").classList.add("has-report");        // the search bar makes room for the orange button
+  ["btn-reported", "btn-report", "help-reports"].forEach(id => { $(id).hidden = false; });
+  $("btn-reported").addEventListener("click", () => setReportedLayer(!state.reportedOn));
+  $("btn-report").addEventListener("click", () => { if (report.mode) stopReporting(); else startReporting(); });
+  $("report-banner-cancel").addEventListener("click", stopReporting);
+  $("report-banner-close").addEventListener("click", () => {      // the X hides the tip only: the reader can still click the map to place a report
+    report.tipClosed = true;
+    $("report-banner").hidden = true;
+    $("btn-report").focus();
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && report.mode) stopReporting(); });
+  map.on("popupclose", clearTemp);           // closing the question with its x takes the pin away too
+}
+
+// ============================================================
+// 15. START
 // ============================================================
 loadSettings();
 refreshPalette();
@@ -3103,6 +3775,7 @@ setupSearch();
 setupHelp();
 setupRoute();
 setupSaved();
+setupReports();
 restoreRoute(lastVisit.data && lastVisit.data.route);
 window.addEventListener("pagehide", () => { rememberTray(!$("saved").hidden); if (lastVisit.ready) { clearTimeout(lastVisit.timer); writeLastVisit(); } });   // the last change is never lost on closing
 updateZoomState();

@@ -1,0 +1,44 @@
+rules_version = '2';
+
+// Rules for the "What the Hole?" shared reports.
+// Paste this whole file into: Firebase console > Build > Firestore Database > Rules, then press Publish.
+//
+// In plain words:
+//   - Anyone can READ the reports (the map is public).
+//   - Only a reader with an anonymous id can ADD one. It must have a real-looking spot inside the Montreal area,
+//     one of the three severities, the server's own clock as its date, and the status "reported".
+//   - Anyone with an anonymous id can take a report off the map, by changing its status from "reported" to
+//     "patched" or "deleted". The change also records the day and the anonymous id of whoever did it.
+//     Nothing else about a report can be changed, and a closed report cannot be reopened.
+//   - Nobody can erase a report. Patched and deleted reports stay in the database as a record.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /reports/{reportId} {
+
+      allow read: if true;
+
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['lat', 'lon', 'street', 'borough', 'severity', 'by', 'at', 'status'])
+        && request.resource.data.keys().hasAll(['lat', 'lon', 'street', 'borough', 'severity', 'by', 'at', 'status'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.at == request.time
+        && request.resource.data.status == 'reported'
+        && request.resource.data.severity in ['large', 'small', 'several']
+        && request.resource.data.lat is number
+        && request.resource.data.lon is number
+        && request.resource.data.lat >= 45.30 && request.resource.data.lat <= 45.85
+        && request.resource.data.lon >= -74.15 && request.resource.data.lon <= -73.30
+        && request.resource.data.street is string && request.resource.data.street.size() <= 120
+        && request.resource.data.borough is string && request.resource.data.borough.size() <= 80;
+
+      allow update: if request.auth != null
+        && resource.data.status == 'reported'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'closedAt', 'closedBy'])
+        && request.resource.data.status in ['patched', 'deleted']
+        && request.resource.data.closedBy == request.auth.uid
+        && request.resource.data.closedAt == request.time;
+
+      allow delete: if false;
+    }
+  }
+}

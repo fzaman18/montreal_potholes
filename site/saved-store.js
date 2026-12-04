@@ -9,8 +9,9 @@
    Types:  point  (a patch spot: a place, with every date it was patched)
            block  (one street block)
            street (a whole street, from the search bar)
-           route  (a trip: two places, a way of travelling, and a snapshot of the fastest route's line and of
-                   each route's time, length and patching stops)                                 */
+           borough (a whole borough: its name, number of street blocks, length and stops by year)
+           route  (a trip: two places, a way of travelling, and the routes the reader chose to keep: Route A (the fastest),
+                   Route B (the alternative) or both. Each kept route has its own line and its time, length and patching stops) */
 (function () {
   "use strict";
 
@@ -20,17 +21,31 @@
   const AREA = { south: 45.30, north: 45.85, west: -74.15, east: -73.30 };   // the same box the map offers places in
   const MODES = { car: "By car", bike: "By bike", foot: "On foot" };
 
-  // the four kinds, in the order the My Saves page lists them
+  // the five kinds, in the order the My Saves page lists them
   const TYPES = [
     { id: "point", label: "Patch spot", plural: "Patch spots", about: "A single place the City patched, with every date." },
     { id: "block", label: "Street block", plural: "Street blocks", about: "One block of a street, with its stops by year." },
     { id: "street", label: "Street", plural: "Streets", about: "A whole street, added up block by block." },
+    { id: "borough", label: "Borough", plural: "Boroughs", about: "A whole borough, added up street by street." },
     { id: "route", label: "Route", plural: "Routes", about: "A trip you plan to make again." }
   ];
   const typeOf = id => TYPES.find(t => t.id === id) || TYPES[0];
 
   // ---------- small helpers ----------
   const NS = "http://www.w3.org/2000/svg";
+  const BIN = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h6.4a1.5 1.5 0 0 0 1.5-1.3L17.5 7"/><path d="M10 11v6M14 11v6"/></svg>';
+  function binIcon(extra) {                   // the bin that goes with every Remove (and Delete); extra = a class that says where it sits
+    const holder = document.createElement("span");
+    holder.innerHTML = BIN;
+    const s = holder.firstChild;
+    s.setAttribute("class", "bin-ico" + (extra ? " " + extra : ""));
+    return s;
+  }
+  function bookmarkIcon(extra) {              // the little outline bookmark that goes with every Unsave (same size and line as the bin that goes with Remove)
+    const s = svgEl("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false", "class": "bin-ico bm-ico" + (extra ? " " + extra : "") });
+    s.appendChild(svgEl("path", { d: BOOKMARK_PATH }));
+    return s;
+  }
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -49,8 +64,8 @@
   const boroughLabel = name => name === "Other town" ? "A separate town" : name;
 
   // ---------- the symbols ----------
-// Four badges, one per kind, shared by the map, the filter buttons, the card labels and the headings:
-//   a star badge (patch spot), a road badge (street block), a construction-striped bar (whole street), a route with a start ring and a finish flag.
+// Five symbols, one per kind, shared by the map, the filter buttons, the card labels and the headings:
+//   a star badge (patch spot), a road badge (street block), a construction-striped bar (whole street), crossing gold street lines (borough), a route with a start ring and a finish flag.
 // Colours come from the page's CSS (gold, dark ink, white), so they follow light and dark mode.
 function starPath(cx, cy, R, r) {                   // a five-point star
   let d = "";
@@ -70,15 +85,17 @@ const SV = {
   point: { vb: "0 0 32 32", body: '<circle class="sv-ink sv-ringed" cx="16" cy="16" r="13"/><path class="sv-gold sv-soft" d="' + starPath(16, 16.7, 8.2, 3.5) + '"/>' },
   block: { vb: "0 0 32 32", body: ROAD_BADGE },
   street: { vb: "0 0 56 20", body: '<rect class="sv-gold sv-casing" x="2" y="2.4" width="52" height="15.2" rx="7.6"/><path class="sv-slashes" d="M13 14.6l3.2-9.2M19.4 14.6l3.2-9.2M25.8 14.6l3.2-9.2M32.2 14.6l3.2-9.2M38.6 14.6l3.2-9.2"/>' },
+  borough: { vb: "0 0 32 32", body: '<path class="sv-gridcase" d="M11 3V29M21 3V29M3 11H29M3 21H29"/><path class="sv-gridline" d="M11 3V29M21 3V29M3 11H29M3 21H29"/>' },
   route: { vb: "0 0 64 32", body: '<path class="sv-trace" d="M13 25H31V14H46"/><path class="sv-line" d="M13 25H31V14H46"/><circle class="sv-gold sv-casing" cx="9" cy="25" r="5.4"/><circle class="sv-ink" cx="9" cy="25" r="2.1"/><path class="sv-pole" d="M47 15V3.5"/>' + checkers(47, 3.5, 4, 3, 3, 2.8) }
 };
-const STAR_PATH = "M12 2.8l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.7l-5.9 3.1 1.2-6.5L2.5 9.7l6.6-.9z";
-const PLAIN = { star: STAR_PATH };                  // the outline star on the Save buttons
-function icon(name, opts) {                         // opts.on fills the star (used by the Save buttons)
+const BOOKMARK_PATH = "M6.5 2.8h11A1.5 1.5 0 0 1 19 4.3v16.9l-7-4.7-7 4.7V4.3a1.5 1.5 0 0 1 1.5-1.5z";
+const PLAIN = { bookmark: BOOKMARK_PATH };           // the outline bookmark on the Save buttons (orange when not saved, gold and filled when saved)
+const PLAIN_VB = { bookmark: "3.8 1.6 16.4 20.8" };  // tight around the bookmark, so it sits close to its words
+function icon(name, opts) {                         // opts.on fills the bookmark (used by the Save buttons)
   const kind = SV[name];
-  const s = svgEl("svg", { viewBox: kind ? kind.vb : "0 0 24 24", "aria-hidden": "true", focusable: "false", "class": "save-ico ico-" + name + (opts && opts.on ? " on" : "") });
+  const s = svgEl("svg", { viewBox: kind ? kind.vb : (PLAIN_VB[name] || PLAIN_VB.bookmark), "aria-hidden": "true", focusable: "false", "class": "save-ico ico-" + name + (opts && opts.on ? " on" : "") });
   if (kind) s.innerHTML = kind.body;
-  else s.appendChild(svgEl("path", { d: PLAIN[name] || PLAIN.star }));
+  else s.appendChild(svgEl("path", { d: PLAIN[name] || PLAIN.bookmark }));
   return s;
 }
 // the marks on the map (HTML for a Leaflet divIcon). Sizes and anchors are chosen in map.js.
@@ -96,13 +113,17 @@ const MARKS = {
   const validEnd = e => !!e && typeof e.label === "string" && e.label !== "" && isFinite(e.lat) && isFinite(e.lon) && inArea(Number(e.lat), Number(e.lon));
   const validHits = list => Array.isArray(list) && list.length > 0 && list.length <= 60 && list.every(h => Array.isArray(h) && YEARS.includes(h[0]) && h[1] >= 1 && h[1] <= 366);
   const text = (v, max) => typeof v === "string" ? v.slice(0, max) : "";
-  const routesOf = v => {                          // the time, length and stops of each route, as they were when it was saved
-    if (!Array.isArray(v) || v.length < 1 || v.length > 2) return null;
-    const ok = v.every(r => r && isFinite(r.dur) && r.dur > 0 && isFinite(r.dist) && r.dist > 0);
-    return ok ? v.map(r => ({ dur: Math.round(r.dur), dist: Math.round(r.dist), stops: Number.isInteger(r.stops) && r.stops >= 0 ? r.stops : null })) : null;
-  };
   const lineOf = v => (Array.isArray(v) && v.length >= 2 && v.length <= 400 && v.every(p => Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]) && p[0] > 44.5 && p[0] < 46.5 && p[1] > -75 && p[1] < -72))
-    ? v.map(p => [Number(Number(p[0]).toFixed(5)), Number(Number(p[1]).toFixed(5))]) : null;     // the fastest route, as a line to draw on the map
+    ? v.map(p => [Number(Number(p[0]).toFixed(5)), Number(Number(p[1]).toFixed(5))]) : null;     // a route, as a line to draw on the map
+  const routesOf = (v, oldLine) => {               // the routes that were kept: Route A and/or Route B, each with its time, length, stops and line, as they were when saved
+    if (!Array.isArray(v) || v.length < 1 || v.length > 2) return null;
+    if (!v.every(r => r && isFinite(r.dur) && r.dur > 0 && isFinite(r.dist) && r.dist > 0)) return null;
+    const one = (r, name, line) => ({ name: name, dur: Math.round(r.dur), dist: Math.round(r.dist), stops: Number.isInteger(r.stops) && r.stops >= 0 ? r.stops : null, line: line });
+    if (!v.every(r => r.name === "A" || r.name === "B")) return [one(v[0], "A", lineOf(oldLine))];     // saved before routes were kept one by one: only Route A's line was ever kept, so only Route A counts as saved
+    const seen = new Set(), list = [];
+    v.forEach(r => { if (!seen.has(r.name)) { seen.add(r.name); list.push(one(r, r.name, lineOf(r.line))); } });
+    return list.sort((a, b) => a.name < b.name ? -1 : 1);                                              // Route A first
+  };
   const countsOf = v => Array.isArray(v) && v.length === YEARS.length && v.every(n => isFinite(n) && n >= 0) ? v.map(n => Math.round(n)) : null;
   const lengthOf = v => isFinite(v) && v >= 0 ? Math.round(Number(v)) : null;
 
@@ -118,8 +139,11 @@ const MARKS = {
         c = { type: "block", id: it.id, block: it.block, name: text(it.name, 200), borough: text(it.borough, 100), length: lengthOf(it.length), counts: countsOf(it.counts) };
       } else if (it.type === "street" && typeof it.name === "string" && it.name !== "" && typeof it.borough === "string") {
         c = { type: "street", id: it.id, name: it.name.slice(0, 200), borough: it.borough.slice(0, 100), length: lengthOf(it.length), counts: countsOf(it.counts), blocks: Number.isInteger(it.blocks) && it.blocks >= 0 ? it.blocks : null };
+      } else if (it.type === "borough" && typeof it.name === "string" && it.name !== "") {
+        c = { type: "borough", id: it.id, name: it.name.slice(0, 200), length: lengthOf(it.length), counts: countsOf(it.counts), blocks: Number.isInteger(it.blocks) && it.blocks >= 0 ? it.blocks : null };
       } else if (it.type === "route" && validEnd(it.from) && validEnd(it.to) && MODES[it.mode]) {
-        c = { type: "route", id: it.id, mode: it.mode, from: cleanEnd(it.from), to: cleanEnd(it.to), routes: routesOf(it.routes), line: lineOf(it.line) };
+        const routes = routesOf(it.routes, it.line);
+        c = { type: "route", id: it.id, mode: it.mode, from: cleanEnd(it.from), to: cleanEnd(it.to), routes: routes, line: routes ? null : lineOf(it.line) };     // a bare line is only kept for an old save that has no numbers
       }
       if (c) {
         if (isFinite(it.at) && it.at > 0) c.at = Math.round(Number(it.at));       // the day it was saved (milliseconds since 1970)
@@ -153,11 +177,17 @@ function shortPlace(label) {                        // "Concordia University, 71
 function fullTitle(item) { return item.type === "route" ? item.from.label + " to " + item.to.label : title(item); }
 function title(item) {
   if (item.type === "route") return shortPlace(item.from.label) + " to " + shortPlace(item.to.label);
-  if (item.type === "street") return item.name;
+  if (item.type === "street" || item.type === "borough") return item.name;
   if (item.type === "block") return item.name || "Street block";
   return item.name && item.name !== "Unnamed street" ? item.name : "Patch spot";
 }
 function sub(item) {
+  if (item.type === "borough") {                    // "914 street blocks, 91 km"
+    const parts = [];
+    if (item.blocks) parts.push(fmt(item.blocks) + (item.blocks === 1 ? " street block" : " street blocks"));
+    if (item.length !== null && item.length !== undefined) parts.push(fmt(Math.round(item.length / 1000)) + " km");
+    return parts.join(", ");
+  }
   if (item.type === "route") return MODES[item.mode] + (item.routes ? " | " + lengthText(item.routes[0].dist) : "");
   const where = item.borough ? boroughLabel(item.borough) : "";
   if (item.type === "block") return [where, item.length !== null && item.length !== undefined ? "block of " + fmt(item.length) + " m" : ""].filter(Boolean).join(" | ");
@@ -191,7 +221,9 @@ function yearBars(card, counts) {                   // the same coloured bar and
     bar.appendChild(piece);
   });
   const years = el("ul", "rc-years");
-  years.style.setProperty("--cols", String(YEARS.length));
+  const wide = counts.some(n => n >= 1000);          // a number of 1,000 or more is too wide for five columns (boroughs, long streets): the years wrap, three across, then two
+  years.style.setProperty("--cols", String(wide ? 3 : YEARS.length));
+  if (wide) years.classList.add("is-wrapped");
   YEARS.forEach((y, i) => {
     const li = el("li"), name = el("span", "rc-year"), swatch = el("i", "rc-sw");
     swatch.style.setProperty("--c", "var(--c" + y + ")");
@@ -200,6 +232,10 @@ function yearBars(card, counts) {                   // the same coloured bar and
     years.appendChild(li);
   });
   card.append(bar, years);
+}
+function routeLines(item) {                         // the lines to draw on the map for a saved route: [{ name: "A", line }, { name: "B", line }], the ones that were kept
+  if (item.routes) return item.routes.filter(r => r.line).map(r => ({ name: r.name, line: r.line }));
+  return item.line ? [{ name: "A", line: item.line }] : [];
 }
 function routeKey(dashed) {                         // the same little line sample as on the route cards: solid for Route A, dashed for Route B
   const key = svgEl("svg", { "class": "rc-key", viewBox: "0 0 38 14", "aria-hidden": "true" });
@@ -215,7 +251,7 @@ function routeRows(li, item) {                      // Route A and the alternati
   item.routes.forEach((r, i) => {
     const row = el("li", "sc-rt"), head = el("div", "sc-rt-head"), stats = el("div", "sc-rt-stats"), km = r.dist / 1000;
     row.dataset.route = String(i);
-    head.append(routeKey(i === 1), el("strong", "sc-rt-name", i === 0 ? "Route A" : "Route B"), el("span", "sc-rt-time", minutesText(r.dur)));
+    head.append(routeKey(r.name === "B"), el("strong", "sc-rt-name", "Route " + r.name), el("span", "sc-rt-time", minutesText(r.dur)));
     const stat = (value, label) => { const s = el("span", "sc-rt-stat"); s.append(el("strong", "", value), document.createTextNode(" " + label)); return s; };
     stats.append(stat(r.stops === null ? "–" : fmt(r.stops), r.stops === 1 ? "stop" : "stops"), stat(r.stops === null || km <= 0 ? "–" : perKm(r.stops / km), "per km"));
     row.append(head, stats);
@@ -289,8 +325,12 @@ function card(item, opts) {
   if (opts.showHref) { show = el("a", "linkbtn", verb); show.href = opts.showHref(item); }
   else { show = el("button", "linkbtn", verb); show.type = "button"; show.addEventListener("click", () => { if (opts.onShow) opts.onShow(item); }); }
   show.setAttribute("aria-label", (item.type === "route" ? "Open route " : "Show on map: ") + fullTitle(item));
-  const remove = el("button", "linkbtn", "Remove");
+  // Remove is only a trash icon at the right end of the row, level with "Show on map" / "Open route" (in My Saves and in the box of newest saves on the map).
+  // The word stays inside the button, hidden, and the spoken name says which card it removes.
+  const remove = el("button", "sc-remove");
+  remove.append(binIcon("sc-bin"), el("span", "sr-only", "Remove"));
   remove.type = "button";
+  remove.title = "Remove";
   remove.setAttribute("aria-label", "Remove " + fullTitle(item) + " from saved");
   remove.addEventListener("click", () => { if (opts.onRemove) opts.onRemove(item); });
   actions.append(show, remove);
@@ -303,7 +343,7 @@ window.WTHSaved = {
   KEY: KEY, MAX: MAX, YEARS: YEARS, MODES: MODES, TYPES: TYPES, typeOf: typeOf, AREA: AREA,
   clean: clean, cleanEnd: cleanEnd, validEnd: validEnd, load: load, persist: persist,
   icon: icon, marks: MARKS, card: card, title: title, fullTitle: fullTitle, shortPlace: shortPlace, sub: sub, savedOn: savedOn, whenOf: whenOf, MONTHS: MONTHS, MONTHS_SHORT: MONTHS_SHORT, totalOf: totalOf,
-  minutesText: minutesText, lengthText: lengthText,
-  boroughLabel: boroughLabel, dateFromDay: dateFromDay, fmt: fmt, perKm: perKm, el: el
+  minutesText: minutesText, lengthText: lengthText, routeLines: routeLines,
+  boroughLabel: boroughLabel, dateFromDay: dateFromDay, fmt: fmt, perKm: perKm, el: el, binIcon: binIcon, bookmarkIcon: bookmarkIcon
 };
 })();

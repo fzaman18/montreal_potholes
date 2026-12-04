@@ -1,5 +1,5 @@
 /* What the Hole? | the My Saves page.
-   Shows what the reader saved on the map, grouped by kind, with a filter for the kinds and for the month and year they want to see.
+   Shows what the reader saved on the map, grouped by kind, with a filter for the kinds and two drop-down lists for the month and the year they want to see.
    Each kind is one row of cards (four fit across); when there are more, the row slides sideways with arrows or a swipe.
    The list lives in this browser only (saved-store.js). Nothing here is sent anywhere. */
 (function () {
@@ -11,16 +11,19 @@
     point: "Zoom in on the map, click a patch dot, then press Save this spot.",
     block: "Click a street on the map, then press Save this block.",
     street: "Search for a street in the bar on the map, then press Save this street.",
+    borough: "Pick a borough from the Borough menu or the search bar on the map, then press Save this borough.",
     route: "Plan a route on the map, then press Save route."
   };
   var saved = S.load();
   var chosen = loadFilter();                   // the kinds picked in the filter. None picked means all of them are shown.
-  var months = new Set();                      // the months ticked in the filter (0 = January ... 11 = December). None ticked means every month.
-  var years = new Set();                       // the years ticked in the filter (2026, ...), or "none" for saves from before dates were kept. None ticked means every year.
+  var months = new Set();                      // the month picked in the list (0 = January ... 11 = December). Nothing picked ("All months") means every month.
+  var years = new Set();                       // the year picked in the list (2026, ...), or "none" for saves from before dates were kept. Nothing picked ("All years") means every year.
   var rows = [];                               // the sliding rows on the page now, so their arrows follow the window size
   var chips = {};                              // kind id -> its button ("all" for the first one)
-  var monthChips = [];                         // the twelve month buttons
-  var confirmTimer = 0, started = false;
+  var started = false;
+  var askedFrom = null;                        // the button that opened the "Clear your collection?" box, so the cursor can go back to it
+  var pending = null;                          // what the box is asking about: null = every save, or { ids: the saves it will take, kinds: [kind ids picked], n }
+  var deleted = false;                         // true once the box was answered with Delete, so the cursor is not sent back to the button afterwards
 
   // ---------- the theme button (the same choice the map page keeps) ----------
   function applyTheme(theme) {
@@ -113,47 +116,50 @@
     if (!whenActive()) return "Showing every month and year.";
     return "Showing saves from " + (months.size ? orList(monthNames()) : "any month") + " in " + (years.size ? orList(yearNames()) : "any year") + ".";
   }
-  function buildWhen() {
-    var box = $("saves-months");
-    S.MONTHS_SHORT.forEach(function (name, i) {
-      var b = S.el("button", "chip");
-      b.type = "button";
-      b.dataset.month = String(i);
-      b.textContent = name;
-      b.addEventListener("click", function () {
-        if (months.has(i)) months.delete(i); else months.add(i);
-        render(whenSentence());
-      });
-      box.appendChild(b);
-      monthChips.push(b);
+  function buildWhen() {                        // the two drop-down lists. The list of years is filled in by fillWhen, because new years appear by themselves.
+    var sel = $("saves-month");
+    sel.appendChild(new Option("All months", ""));
+    S.MONTHS.forEach(function (name, i) { sel.appendChild(new Option(name, String(i))); });
+    sel.addEventListener("change", function () {
+      months.clear();
+      if (sel.value !== "") months.add(Number(sel.value));
+      render(whenSentence());
     });
-    $("when-clear").addEventListener("click", function () { months.clear(); years.clear(); render(whenSentence()); });
+    $("saves-year").addEventListener("change", function () {
+      var v = $("saves-year").value;
+      years.clear();
+      if (v !== "") years.add(v === "none" ? "none" : Number(v));
+      render(whenSentence());
+    });
+    $("saves-reset").addEventListener("click", resetFilters);
   }
   function fillWhen() {
     prune();
-    monthChips.forEach(function (b, i) {
-      var n = monthCount(i), on = months.has(i);
-      b.setAttribute("aria-pressed", String(on));
-      b.disabled = n === 0 && !on;
-      b.title = n === 0 ? "Nothing saved in " + S.MONTHS[i] : S.MONTHS[i] + ": " + n + (n === 1 ? " save" : " saves");
-      b.setAttribute("aria-label", S.MONTHS[i]);
+    var ms = $("saves-month"), ys = $("saves-year");
+    Array.prototype.forEach.call(ms.options, function (o, i) {
+      if (i === 0) return;                      // "All months"
+      var m = i - 1, n = monthCount(m), on = months.has(m);
+      o.disabled = n === 0 && !on;
+      o.title = n === 0 ? "Nothing saved in " + S.MONTHS[m] : S.MONTHS[m] + ": " + n + (n === 1 ? " save" : " saves");
     });
-    var box = $("saves-years");
-    box.textContent = "";
+    ms.value = months.size ? String(Array.from(months)[0]) : "";
+    ys.textContent = "";
+    ys.appendChild(new Option("All years", ""));
     yearList().forEach(function (y) {
-      var n = yearCount(y), on = years.has(y), b = S.el("button", "chip", y === "none" ? "No date" : String(y));
-      b.type = "button";
-      b.dataset.year = String(y);
-      b.setAttribute("aria-pressed", String(on));
-      b.disabled = n === 0 && !on;
-      b.title = y === "none" ? "Saves from before dates were kept: " + n : y + ": " + n + (n === 1 ? " save" : " saves");
-      b.addEventListener("click", function () {
-        if (years.has(y)) years.delete(y); else years.add(y);
-        render(whenSentence());
-      });
-      box.appendChild(b);
+      var n = yearCount(y), on = years.has(y), o = new Option(y === "none" ? "No date" : String(y), String(y));
+      o.disabled = n === 0 && !on;
+      o.title = y === "none" ? "Saves from before dates were kept: " + n : y + ": " + n + (n === 1 ? " save" : " saves");
+      ys.appendChild(o);
     });
-    $("when-clear").hidden = !whenActive();
+    ys.value = years.size ? String(Array.from(years)[0]) : "";
+    ms.parentNode.classList.toggle("is-on", months.size > 0);        // a list with a choice in it turns gold, like the buttons did
+    ys.parentNode.classList.toggle("is-on", years.size > 0);
+    $("saves-reset").hidden = !(whenActive() || chosen.size > 0);
+  }
+  function resetFilters() {                     // Reset filters: every kind, every month, every year
+    chosen.clear(); saveFilter();
+    months.clear(); years.clear();
+    render("Filters reset. Showing everything.");
   }
   function updateChips() {
     chips.all.textContent = "All (" + inWhen().length + ")";
@@ -248,7 +254,7 @@
     var body = $("saves-body"), kinds = S.TYPES.filter(function (t) { return chosen.size === 0 || chosen.has(t.id); });
     fillWhen();
     updateChips();
-    $("saves-clear").hidden = saved.length === 0;
+    updateClear();
     body.textContent = "";
     rows = [];
     if (saved.length === 0) body.appendChild(emptyAll(kinds));
@@ -270,27 +276,93 @@
     saved = saved.filter(function (s) { return s.id !== item.id; });
     afterChange("Removed " + S.title(item) + " from your saves.", chosen.size === 0 || chosen.has(item.type) ? item.type : null);
   }
-  function clearAll() {                         // two presses, so a slip does not wipe the list
-    var b = $("saves-clear");
-    if (!confirmTimer) {
-      b.textContent = "Press again to remove all";
-      confirmTimer = setTimeout(function () { confirmTimer = 0; b.textContent = "Clear all"; }, 4000);
-      return;
+  // ---------- the Delete button follows the filters ----------
+  // With nothing picked it is "Delete all" and takes everything. With kinds ticked, or a month or year picked, it takes only the saves that are showing, and its words say which.
+  function scopeNow() {
+    var kinds = S.TYPES.filter(function (t) { return chosen.has(t.id); });
+    var items = inWhen().filter(function (s) { return chosen.size === 0 || chosen.has(s.type); });
+    return { kinds: kinds, items: items, filtered: chosen.size > 0 || whenActive() };
+  }
+  function andList(items) { return items.length < 2 ? items.join("") : items.slice(0, -1).join(", ") + " and " + items[items.length - 1]; }
+  function whenWords() { return years.has("none") ? "with no date" : "in " + whenLabel(); }        // "in January 2027", "in 2027", "with no date"
+  function clearLabel(sc) {                    // the words on the button
+    var k = sc.kinds.length, w = whenActive();
+    if (!sc.filtered) return "Delete all";
+    if (k === 0) return "Delete all " + whenWords();
+    if (k === 1) return w ? "Delete " + sc.kinds[0].plural.toLowerCase() + " " + whenWords() : "Delete all " + sc.kinds[0].plural.toLowerCase();
+    return "Delete selected categories" + (w ? " " + whenWords() : "");
+  }
+  function clearBody(sc, n) {                  // what the box says will go
+    var k = sc.kinds.length, w = whenActive(), from = years.has("none") ? "with no date" : "from " + whenLabel(), save = n === 1 ? "save" : "saves";
+    var subject;
+    if (k === 1) {
+      var noun = (n === 1 ? sc.kinds[0].label : sc.kinds[0].plural).toLowerCase();
+      subject = w ? "The " + n + " " + noun + " " + from : n === 1 ? "Your saved " + noun : "All " + n + " saved " + noun;
+    } else if (k >= 2) {
+      subject = "The " + n + " " + save + " in " + andList(sc.kinds.map(function (t) { return t.plural.toLowerCase(); })) + (w ? " " + from : "");
+    } else subject = "The " + n + " " + save + " " + from;
+    return subject + " will be permanently removed from your collection. Your other saves stay.";
+  }
+  function updateClear() {                     // called after every change: the label, and whether there is anything for it to take
+    var sc = scopeNow(), b = $("saves-clear");
+    b.hidden = sc.items.length === 0;
+    b.querySelector("span").textContent = clearLabel(sc);
+    b.setAttribute("aria-label", clearLabel(sc) + " (" + sc.items.length + ")");
+  }
+  // Delete asks again in a pop-up box. Cancel is the button the cursor lands on, so a slip never wipes the list.
+  function askDelete() {
+    var dlg = $("del-dialog"), sc = scopeNow(), n = sc.items.length;
+    if (n === 0) return;
+    if (sc.filtered) {
+      pending = { ids: sc.items.map(function (s) { return s.id; }), kinds: sc.kinds.map(function (t) { return t.id; }), n: n };
+      $("del-h").textContent = clearLabel(sc) + "?";
+      $("del-p").textContent = clearBody(sc, n);
+      $("del-go").textContent = "Delete (" + n + ")";
+    } else {
+      pending = null;
+      $("del-h").textContent = "Clear your collection?";
+      $("del-p").textContent = n === 1
+        ? "Your saved item will be permanently removed from your collection."
+        : "All " + n + " saved patch spots, street blocks, streets, boroughs and routes will be permanently removed from your collection.";
+      $("del-go").textContent = "Delete all (" + n + ")";
     }
-    clearTimeout(confirmTimer);
-    confirmTimer = 0;
-    b.textContent = "Clear all";
-    saved = [];
-    afterChange("All saves removed.", null);
+    askedFrom = document.activeElement;
+    deleted = false;
+    if (typeof dlg.showModal === "function") { dlg.showModal(); return; }
+    if (window.confirm($("del-h").textContent + " " + $("del-p").textContent + " This action cannot be undone.")) deletePending();      // a very old browser without the pop-up box
+  }
+  function closeAsk() {
+    var dlg = $("del-dialog");
+    if (dlg.open) dlg.close();
+  }
+  function deletePending() {
+    if (!pending) { saved = []; afterChange("All saves removed.", null); return; }
+    var gone = {}, n = pending.n, one = pending.kinds.length === 1 ? S.TYPES.filter(function (t) { return t.id === pending.kinds[0]; })[0] : null;
+    pending.ids.forEach(function (id) { gone[id] = true; });
+    pending = null;
+    saved = saved.filter(function (s) { return !gone[s.id]; });
+    afterChange("Removed " + n + " " + (one ? (n === 1 ? one.label : one.plural).toLowerCase() : n === 1 ? "save" : "saves") + " from your saves.", one ? one.id : null);
+  }
+  function setupAsk() {
+    var dlg = $("del-dialog");
+    $("del-cancel").addEventListener("click", closeAsk);
+    $("del-go").addEventListener("click", function () { var asked = pending; deleted = true; closeAsk(); pending = asked; deletePending(); });
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) closeAsk(); });             // a click on the dimmed page behind the box closes it too
+    dlg.addEventListener("close", function () {                                                    // Escape, Cancel and the backdrop all end here
+      pending = null;
+      if (!deleted && askedFrom && document.contains(askedFrom) && !askedFrom.hidden && saved.length > 0) askedFrom.focus({ preventScroll: true });
+      askedFrom = null;
+    });
   }
 
   // ---------- start ----------
   setupTheme();
   buildChips();
   buildWhen();
+  setupAsk();
   window.addEventListener("resize", function () { rows.forEach(function (update) { update(); }); });
-  $("saves-clear").addEventListener("click", clearAll);
+  $("saves-clear").addEventListener("click", askDelete);
   window.addEventListener("storage", function (e) { if (e.key === S.KEY) { saved = S.load(); render(); } });   // another tab changed the list
   render();
-  started = true;                              // from now on, changes are announced to screen readers
+  started = true;                              // changes are announced to screen readers
 })();
