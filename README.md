@@ -63,8 +63,8 @@ The path in between: A2 was a minimum viable product (MVP) with 2024 and 2025 in
 | 4 | The dots were too small to click at maximum zoom | Dot size and opacity sliders, and a click reaches the nearest dot or street within a distance that follows the zoom (never more than 120 m on the ground) |
 | 5 | Dots should sit inside the streets, and the whole Island should be covered | Stops are moved onto their street, and the Island is covered (5 years, 350,347 stops) |
 | 6 | Most testers never pressed "Show whole area" | It is now a dark button that zooms out to the whole Island and clears the selection, and a help box explains it |
-| Pre-flight | Year switches changed the dots but not the dashboard | Numbers and charts follow the years that are switched on |
-| Pre-flight | "Show everything" was unclear | Renamed "Show all years" |
+| A3 known issue | Year switches changed the dots but not the dashboard | Numbers and charts follow the years that are switched on |
+| A3 known issue | "Show everything" was unclear | Renamed "Show all years" |
 | Pre-flight 7 | Keyboard users could not reach street counts | The search bar, borough menu and route fields can all be used with the keyboard, so a street's numbers are reachable without a mouse. Clicking a dot or a street on the map itself still needs a mouse or a finger |
 
 ## How it works
