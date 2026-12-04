@@ -3,59 +3,228 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Where Montreal patched potholes in central Montréal, 2024 and 2025</title>
-<link rel="icon" href="data:,">
+<title>What the Hole? | Montréal, one pothole at a time</title>
+<meta name="description" content="Montreal, we've got hole. Montréal's pothole-patching records on one map: see where the City patched, plan a smoother route and report the holes still waiting.">
+<meta property="og:site_name" content="What the Hole?">
+<meta property="og:type" content="website">
+<meta property="og:title" content="What the Hole? | Montréal, one pothole at a time">
+<meta property="og:description" content="Montreal, we've got hole. Montréal's pothole-patching records on one map: see where the City patched, plan a smoother route and report the holes still waiting.">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z' fill='none' stroke='%23E2733C' stroke-width='2.4' stroke-linejoin='round'/%3E%3Ccircle cx='12' cy='10' r='2.6' fill='none' stroke='%23E2733C' stroke-width='2.2'/%3E%3C/svg%3E">
+
+<!-- pick the saved theme before the page paints, so there is no flash of the wrong colours -->
+<script>
+(function () {
+  document.documentElement.className += " js";
+  var t = "";
+  try { t = (JSON.parse(localStorage.getItem("wth-settings")) || {}).theme; } catch (e) {}
+  if (t !== "dark" && t !== "light") {
+    t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  document.documentElement.setAttribute("data-theme", t);
+})();
+</script>
+
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&display=swap">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="style.css">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="pages.css">
 </head>
-<body class="map-page">
+<body>
 
-<header class="topbar">
-  <h1>Where Montreal patched potholes in central Montréal, 2024 and 2025</h1>
-  <p>Switch 2024 and 2025 on and off above the map, click any dot to see the date it was patched, or click a street to see how many stops were recorded on that block. <a href="about.html">About this map and its data</a></p>
-</header>
+<div class="topline" aria-hidden="true"></div>
+<div class="head">
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="What the Hole? home">
+      <svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>
+      <span class="brand-name">What the Hole<span class="q">?</span></span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a href="index.html" aria-current="page">Home</a>
+      <a href="map.html">Map &amp; Statistics</a>
+      <a href="about.html">About</a>
+    </nav>
+    <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch to dark mode" aria-pressed="false">
+      <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+  </header>
+</div>
 
-<div class="page">
+<a class="skip" href="#main">Skip to the content</a>
+<main class="pg" id="main">
 
-  <main class="story">
-    <section class="dash" id="dash" aria-live="polite">
-      <div class="dash-head">
-        <h2 id="dash-title">Whole study area</h2>
-        <button class="chip reset" id="dash-reset" type="button">Show whole area</button>
+  <!-- the opening: title, short intro, the Explore button and the drawing -->
+  <section class="hero" aria-labelledby="hero-h">
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">Urban Mapping &amp; Analytics</p>
+        <h1 class="hero-title" id="hero-h">Montreal,<br>we've got holes<span class="pg-dot">.</span></h1>
+        <p class="hero-lede">Every spring, Montréal's roads crack open and City crews head out to patch them. This map shows where they worked, so you can spot the streets that keep breaking and plan a smoother trip.</p>
+        <a class="btn-go" href="map.html">Explore the map <span class="arr" aria-hidden="true">&rarr;</span></a>
       </div>
-      <p class="sub" id="dash-sub">Central Montréal, every street</p>
-      <p class="big" id="dash-total">...</p>
-      <p class="big-label">patching stops recorded in 2024 and 2025</p>
-      <p class="msg" id="dash-msg" hidden></p>
-
-      <h3>By year</h3>
-      <div id="dash-years"></div>
-
-      <h3>By month</h3>
-      <div class="months" id="dash-months"></div>
-      <p class="note key">Blue is 2024, amber is 2025. "No records" means the city's file has no stops anywhere in the area that month. Compare months only where both years have records.</p>
-
-      <p class="note">274 of the 21,205 stops are more than 30 m from any street. They count in the whole-area total only, so street totals add up to 20,931.</p>
-    </section>
-
-    <p class="note foot">Data: City of Montréal open data (CC BY 4.0). Basemap © OpenStreetMap contributors. <a href="about.html">About the data and its limits</a></p>
-  </main>
-
-  <section class="mapwrap" aria-label="Map of pothole patching stops">
-    <div class="controls">
-      <span class="label">Show:</span>
-      <span id="filters"></span>
-      <button class="chip reset" id="showall" type="button">Show everything</button>
-      <span id="status" class="note" role="status"></span>
+      <figure class="pg-hero-art"><svg class="ill" viewBox="0 36 600 432" role="img" aria-labelledby="hero-art-t"><title id="hero-art-t">A drawing of a cracked road with a pothole, a warning sign, a striped barricade and two traffic cones.</title><defs><pattern id="hz-stripes" width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="24" fill="#E2733C"/><rect x="12" width="12" height="24" fill="#F5F2E9"/></pattern></defs><g class="pop" style="--d:0s"><ellipse cx="300" cy="354" rx="285" ry="70" fill="var(--ill-shadow)"/></g><g class="pop" style="--d:.3s"><g transform="translate(6 214) scale(1.4)"><ellipse cx="80" cy="95" rx="66" ry="4" fill="rgba(0,0,0,.16)"/><path d="M34 30 L22 92 M126 30 L138 92 M25 78 L135 78" stroke="var(--ab-leg)" stroke-width="6" stroke-linecap="round" fill="none"/><rect x="10" y="14" width="140" height="22" rx="4" fill="url(#hz-stripes)" stroke="var(--ab-leg)" stroke-width="3"/><rect x="10" y="44" width="140" height="22" rx="4" fill="url(#hz-stripes)" stroke="var(--ab-leg)" stroke-width="3"/><rect x="20" y="5" width="4" height="9" fill="var(--ab-leg)"/><circle cx="22" cy="5" r="4.5" fill="#E2733C" stroke="var(--ab-leg)" stroke-width="2"/></g></g><g class="pop" style="--d:.15s"><g transform="translate(123.2 215) scale(2.6)"><g fill="none" stroke="var(--ab-crack)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M106 36 L122 28 L130 32 M122 28 L128 18"/><path d="M32 54 L16 60 L8 56 M16 60 L12 72"/><path d="M70 70 L74 82 L68 88"/><path d="M58 22 L56 8 L62 2"/></g><path transform="translate(19 40) rotate(20)" d="M-3 -2 L2 -3 L3.5 1 L-2.5 2.5 Z" fill="#D9CDB8"/><path transform="translate(127 52) rotate(-30)" d="M-3 -2 L2 -3 L3.5 1 L-2.5 2.5 Z" fill="#D9CDB8"/><path transform="translate(50 81) rotate(10)" d="M-3 -2 L2 -3 L3.5 1 L-2.5 2.5 Z" fill="#D9CDB8"/><path transform="translate(101 11) rotate(40)" d="M-3 -2 L2 -3 L3.5 1 L-2.5 2.5 Z" fill="#D9CDB8"/><path transform="translate(75 9) rotate(-15)" d="M-3 -2 L2 -3 L3.5 1 L-2.5 2.5 Z" fill="#D9CDB8"/><path d="M26 46 C22 32 38 20 58 22 C72 14 98 18 106 32 C120 42 112 62 92 66 C80 76 52 74 42 66 C32 66 28 56 26 46 Z" fill="#262A2D" stroke="#D9CDB8" stroke-width="4" stroke-linejoin="round"/><path d="M40 46 C38 38 48 32 62 34 C72 30 90 34 94 42 C100 50 90 58 76 58 C64 64 50 62 46 56 C42 54 40 50 40 46 Z" fill="#0F1113"/><path d="M52 40 C58 36 68 36 74 38" stroke="#4B5258" stroke-width="1.8" fill="none" stroke-linecap="round" opacity=".7"/></g></g><ellipse class="ab-ring" cx="300" cy="334" rx="44" ry="12" fill="none" stroke="#E2733C" stroke-width="2.5" stroke-dasharray="5 5"/><ellipse class="ab-ring ab-ring2" cx="300" cy="334" rx="74" ry="21" fill="none" stroke="#E2733C" stroke-width="2" opacity=".45"/><g class="pop" style="--d:.45s"><ellipse cx="530" cy="355" rx="34" ry="5" fill="rgba(0,0,0,.2)"/><rect x="526" y="150" width="8" height="200" rx="3" fill="var(--ill-pole)"/><rect x="508" y="342" width="44" height="10" rx="4" fill="var(--ab-leg)"/><path d="M530 56 L586 158 L474 158 Z" fill="var(--ill-yellow)" stroke="#262A2D" stroke-width="6" stroke-linejoin="round"/><rect x="526" y="88" width="8" height="34" rx="4" fill="#262A2D"/><circle cx="530" cy="138" r="5" fill="#262A2D"/></g><g class="pop" style="--d:.55s"><g transform="translate(122 316.4) scale(0.9)"><ellipse cx="40" cy="91" rx="34" ry="4" fill="rgba(0,0,0,.2)"/><rect x="8" y="76" width="64" height="12" rx="4" fill="var(--ab-leg)"/><path d="M34 10 Q40 2 46 10 L64 78 L16 78 Z" fill="#E2733C"/><polygon points="27.65,34 52.35,34 55.9,47 24.1,47" fill="#F5F2E9"/><polygon points="20.8,58 59.2,58 62.7,71 17.3,71" fill="#F5F2E9"/></g></g><g class="sway" style="--d:.7s"><g transform="translate(402 266) scale(1.5)"><ellipse cx="40" cy="91" rx="34" ry="4" fill="rgba(0,0,0,.2)"/><rect x="8" y="76" width="64" height="12" rx="4" fill="var(--ab-leg)"/><path d="M34 10 Q40 2 46 10 L64 78 L16 78 Z" fill="#E2733C"/><polygon points="27.65,34 52.35,34 55.9,47 24.1,47" fill="#F5F2E9"/><polygon points="20.8,58 59.2,58 62.7,71 17.3,71" fill="#F5F2E9"/></g></g><line x1="20" y1="458" x2="580" y2="458" stroke="#E2733C" stroke-width="4" stroke-linecap="round" stroke-dasharray="26 16"/></svg></figure>
     </div>
-    <div id="map"></div>
+
+    <div class="statbar reveal" role="group" aria-label="The project in four numbers">
+      <div class="stat"><b data-v="stops" data-count>&ndash;</b><span>Recorded patching stops</span></div>
+      <div class="stat"><b data-v="blocks" data-count>&ndash;</b><span>Street blocks patched</span></div>
+      <div class="stat"><b data-v="peak">&ndash;</b><span>Peak patching month</span></div>
+      <div class="stat"><b data-v="period">&ndash;</b><span>Years covered</span></div>
+    </div>
+    <p class="statbar-note">Counted from the City of Montréal's open data. <a href="about.html#s-care">What these numbers can and cannot tell you</a></p>
   </section>
 
-</div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="app.js"></script>
+  <div class="road reveal" aria-hidden="true"><span class="badge"><svg viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="20" cy="35" rx="13" ry="3" fill="rgba(0,0,0,.2)"/><rect x="6" y="31" width="28" height="5" rx="2" fill="#262A2D" stroke="var(--muted)" stroke-width="1"/><path d="M12 31 L17 6 H23 L28 31 Z" fill="var(--accent)"/><path d="M15.3 20 H24.7 L25.8 25 H14.2 Z M17 11.5 H23 L23.8 15 H16.2 Z" fill="#F5F2E9"/></svg></span></div>
+
+  <!-- 1. why potholes are such a big deal here -->
+  <section class="sec" id="big-deal" aria-labelledby="h-big">
+    <header class="pg-sec-head reveal">
+      <p class="eyebrow">The big picture</p>
+      <h2 id="h-big">Why potholes are such a big deal in Montréal</h2>
+      <p>The damage starts with water. Montréal's winters swing between freezing and thawing again and again, and every swing gives the road another chance to break.</p>
+    </header>
+    <ol class="steps3">
+      <li class="step-card reveal" style="--rd:0s">
+        <div class="art"><svg viewBox="0 0 240 150" role="img" aria-label="A crack in the road with melted water dripping in"><circle class="ill-sun" cx="36" cy="32" r="10"/><path d="M51 32 L57 32" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M46.6 42.6 L50.8 46.8" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M36 47 L36 53" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M25.4 42.6 L21.2 46.8" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M21 32 L15 32" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M25.4 21.4 L21.2 17.2" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M36 17 L36 11" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M46.6 21.4 L50.8 17.2" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><rect class="ill-soil" x="8" y="86" width="224" height="56" rx="3"/><circle cx="179" cy="116" r="3" fill="rgba(0,0,0,.14)"/><circle cx="111" cy="133" r="2" fill="rgba(0,0,0,.14)"/><circle cx="139" cy="115" r="3" fill="rgba(0,0,0,.14)"/><circle cx="33" cy="110" r="2" fill="rgba(0,0,0,.14)"/><circle cx="115" cy="130" r="2" fill="rgba(0,0,0,.14)"/><circle cx="117" cy="134" r="2" fill="rgba(0,0,0,.14)"/><circle cx="166" cy="115" r="2" fill="rgba(0,0,0,.14)"/><circle cx="207" cy="113" r="2.5" fill="rgba(0,0,0,.14)"/><circle cx="91" cy="111" r="2.5" fill="rgba(0,0,0,.14)"/><circle cx="60" cy="104" r="2" fill="rgba(0,0,0,.14)"/><circle cx="178" cy="128" r="2" fill="rgba(0,0,0,.14)"/><ellipse class="ill-puddle" cx="120" cy="104" rx="30" ry="9"/><rect class="ill-asphalt" x="8" y="62" width="224" height="24" rx="3"/><rect class="ill-asphalt-hi" x="8" y="62" width="224" height="4" rx="2"/><path class="ill-crack" d="M120 62 L115 72 L123 79 L119 86"/><path class="ill-drop" transform="translate(104 22) scale(1)" d="M0 -9 C5 -2 7 2 7 5 A7 7 0 0 1 -7 5 C-7 2 -5 -2 0 -9 Z"/><path class="ill-drop" transform="translate(122 40) scale(0.9)" d="M0 -9 C5 -2 7 2 7 5 A7 7 0 0 1 -7 5 C-7 2 -5 -2 0 -9 Z"/><path class="ill-drop" transform="translate(140 26) scale(0.8)" d="M0 -9 C5 -2 7 2 7 5 A7 7 0 0 1 -7 5 C-7 2 -5 -2 0 -9 Z"/><path class="ill-drop" transform="translate(119 98) scale(0.6)" d="M0 -9 C5 -2 7 2 7 5 A7 7 0 0 1 -7 5 C-7 2 -5 -2 0 -9 Z"/><path class="ill-drop" transform="translate(124 112) scale(0.5)" d="M0 -9 C5 -2 7 2 7 5 A7 7 0 0 1 -7 5 C-7 2 -5 -2 0 -9 Z"/></svg></div>
+        <div class="txt"><h3 class="h4"><span class="badge-n" aria-hidden="true">1</span>Water seeps in</h3><p>Rain and melted snow slip into small cracks in the pavement.</p></div>
+      </li>
+      <li class="step-card reveal" style="--rd:.12s">
+        <div class="art"><svg viewBox="0 0 240 150" role="img" aria-label="Ice under the road pushing the pavement up into a bump"><path class="ill-flake" d="M24 34 L48 34"/><path class="ill-flake" d="M30 23.6 L42 44.4"/><path class="ill-flake" d="M42 23.6 L30 44.4"/><path class="ill-soil" d="M8 92 Q120 62 232 92 L232 142 L8 142 Z"/><circle cx="179" cy="116" r="3" fill="rgba(0,0,0,.14)"/><circle cx="111" cy="133" r="2" fill="rgba(0,0,0,.14)"/><circle cx="139" cy="115" r="3" fill="rgba(0,0,0,.14)"/><circle cx="33" cy="110" r="2" fill="rgba(0,0,0,.14)"/><circle cx="115" cy="130" r="2" fill="rgba(0,0,0,.14)"/><circle cx="117" cy="134" r="2" fill="rgba(0,0,0,.14)"/><circle cx="166" cy="115" r="2" fill="rgba(0,0,0,.14)"/><circle cx="207" cy="113" r="2.5" fill="rgba(0,0,0,.14)"/><circle cx="91" cy="111" r="2.5" fill="rgba(0,0,0,.14)"/><circle cx="60" cy="104" r="2" fill="rgba(0,0,0,.14)"/><circle cx="178" cy="128" r="2" fill="rgba(0,0,0,.14)"/><polygon class="ill-ice" points="86,112 104,92 122,84 140,92 156,112 142,126 100,126"/><path d="M104 92 L110 112 M122 84 L122 118 M140 92 L134 112" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" fill="none"/><path class="ill-asphalt" d="M8 68 Q120 36 232 68 L232 94 Q120 62 8 94 Z"/><path class="ill-asphalt-hi" d="M8 68 Q120 36 232 68 L232 73 Q120 41 8 73 Z"/><path d="M104 46 L104 26 M98 33 L104 26 L110 33 M136 46 L136 26 M130 33 L136 26 L142 33" stroke="var(--muted)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div>
+        <div class="txt"><h3 class="h4"><span class="badge-n" aria-hidden="true">2</span>It freezes and lifts</h3><p>Ice takes up more room than water, so it pushes the road up from below.</p></div>
+      </li>
+      <li class="step-card reveal" style="--rd:.24s">
+        <div class="art"><svg viewBox="0 0 240 150" role="img" aria-label="A car tire breaking through the road surface into an empty pocket underneath"><circle class="ill-sun" cx="36" cy="32" r="10"/><path d="M51 32 L57 32" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M46.6 42.6 L50.8 46.8" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M36 47 L36 53" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M25.4 42.6 L21.2 46.8" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M21 32 L15 32" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M25.4 21.4 L21.2 17.2" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M36 17 L36 11" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><path d="M46.6 21.4 L50.8 17.2" stroke="var(--ill-yellow)" stroke-width="3" stroke-linecap="round"/><rect class="ill-soil" x="8" y="86" width="224" height="56" rx="3"/><circle cx="179" cy="116" r="3" fill="rgba(0,0,0,.14)"/><circle cx="111" cy="133" r="2" fill="rgba(0,0,0,.14)"/><circle cx="139" cy="115" r="3" fill="rgba(0,0,0,.14)"/><circle cx="33" cy="110" r="2" fill="rgba(0,0,0,.14)"/><circle cx="115" cy="130" r="2" fill="rgba(0,0,0,.14)"/><circle cx="117" cy="134" r="2" fill="rgba(0,0,0,.14)"/><circle cx="166" cy="115" r="2" fill="rgba(0,0,0,.14)"/><circle cx="207" cy="113" r="2.5" fill="rgba(0,0,0,.14)"/><circle cx="91" cy="111" r="2.5" fill="rgba(0,0,0,.14)"/><circle cx="60" cy="104" r="2" fill="rgba(0,0,0,.14)"/><circle cx="178" cy="128" r="2" fill="rgba(0,0,0,.14)"/><path class="ill-void" d="M98 62 L104 71 L96 78 L102 86 L138 86 L144 78 L136 71 L142 62 Z"/><path class="ill-void" d="M62 86 Q56 128 120 130 Q184 128 178 86 Z"/><path d="M76 90 Q76 118 120 122 Q164 118 164 90 Z" fill="rgba(255,255,255,.07)"/><path class="ill-asphalt" d="M8 62 L98 62 L104 71 L96 78 L102 86 L8 86 Z"/><path class="ill-asphalt" d="M232 62 L142 62 L136 71 L144 78 L138 86 L232 86 Z"/><path class="ill-asphalt-hi" d="M8 62 L98 62 L99 66 L8 66 Z"/><path class="ill-asphalt-hi" d="M232 62 L142 62 L141 66 L232 66 Z"/><path class="ill-asphalt" d="M108 92 l10 4 l-3 9 l-10 -3 z"/><path class="ill-asphalt" d="M128 100 l10 2 l-2 9 l-9 -3 z"/><circle class="ill-tire" cx="120" cy="42" r="21"/><circle class="ill-hub" cx="120" cy="42" r="8"/><path class="ill-motion" d="M86 36 L72 32 M86 48 L74 51 M154 36 L168 32 M154 48 L166 51"/></svg></div>
+        <div class="txt"><h3 class="h4"><span class="badge-n" aria-hidden="true">3</span>It melts and the road gives way</h3><p>The ice leaves an empty pocket. Wheels break the thin surface above it and a pothole opens.</p></div>
+      </li>
+    </ol>
+    <p class="src">Source: <a href="https://montreal.ca/en/articles/maintaining-roads-all-year-long-20383" target="_blank" rel="noopener noreferrer">City of Montréal, Maintaining roads all year long</a>. The City says potholes form when freeze and thaw cycles in winter and early spring let water get into the road.</p>
+  </section>
+
+  <div class="road reveal" aria-hidden="true"><span class="badge"><svg viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="20" cy="22" rx="17" ry="9" fill="var(--ill-rim)"/><ellipse cx="20" cy="22" rx="12" ry="6" fill="var(--ill-hole)"/><path d="M3 22 L-1 20 M37 22 L41 20 M20 13 L20 8" stroke="var(--ill-hole)" stroke-width="2.5" stroke-linecap="round" fill="none"/></svg></span></div>
+
+  <!-- 2. why I built it, and for whom -->
+  <section class="sec" id="why-built" aria-labelledby="h-why">
+    <header class="pg-sec-head reveal">
+      <p class="eyebrow">Why this map</p>
+      <h2 id="h-why">Why this map exists, and who it is for</h2>
+      <p>The City of Montréal publishes where its patching machines have worked, but the records are long lists of coordinates that are hard to read at a glance. What the Hole? is a web mapping application, developed for GEOG 464 at Concordia University, that turns those records into an interactive map. It is designed for four kinds of reader.</p>
+    </header>
+    <ul class="who">
+      <li class="reveal" style="--rd:0s"><div class="ico-circle"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 15l1.6-5.2A2 2 0 0 1 7.5 8.4h9a2 2 0 0 1 1.9 1.4L20 15"/><rect x="3" y="15" width="18" height="4.5" rx="1.5"/><circle cx="7.5" cy="19.5" r="1.3"/><circle cx="16.5" cy="19.5" r="1.3"/></svg></div><h3>Drivers</h3><p>See which streets the City patches again and again, and plan a route around them.</p></li>
+      <li class="reveal" style="--rd:.1s"><div class="ico-circle"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="16" r="3.6"/><circle cx="18" cy="16" r="3.6"/><path d="M6 16l3.5-7h5L18 16M9.5 9L12 16H6M14.5 9l1-2.5h2"/></svg></div><h3>Cyclists and walkers</h3><p>Plan a trip by bike or on foot and see how many patching stops sit along the way.</p></li>
+      <li class="reveal" style="--rd:.2s"><div class="ico-circle"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 11l8-7 8 7v8.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M10 20.5v-6h4v6"/></svg></div><h3>Residents</h3><p>Look up your street or borough, get the numbers, and take them to your borough or city officials when you ask what is being done.</p></li>
+      <li class="reveal" style="--rd:.3s"><div class="ico-circle"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9 4.5V3.2h6v1.3M8.5 10h7M8.5 13.5h7M8.5 17h4"/></svg></div><h3>Planners and policy makers</h3><p>Compare boroughs and years, and spot streets that may need more than another patch.</p></li>
+    </ul>
+
+    <aside class="reportbar reveal" aria-label="Report a pothole">
+      <div class="ico-circle"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg></div>
+      <div>
+        <h3>Spotted a pothole that is still open?</h3>
+        <p>Add it on the map so other readers can see it. Reports stay on this site and are not sent to the City, so please call 311 (the City's non-emergency line) as well.</p>
+      </div>
+      <a class="btn-sm" href="map.html">Report a pothole <span aria-hidden="true">&rarr;</span></a>
+    </aside>
+  </section>
+
+  <div class="road reveal" aria-hidden="true"><span class="badge"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 37 C20 37 32 26 32 16 A12 12 0 1 0 8 16 C8 26 20 37 20 37 Z" fill="var(--accent)" stroke="var(--text)" stroke-width="3" stroke-linejoin="round"/><ellipse cx="20" cy="16" rx="6" ry="4.5" fill="var(--ill-hole)"/></svg></span></div>
+
+  <!-- 3. understanding potholes -->
+  <section class="sec" id="understanding" aria-labelledby="h-und">
+    <header class="pg-sec-head reveal">
+      <p class="eyebrow">Understanding potholes</p>
+      <h2 id="h-und">What counts as a pothole?</h2>
+      <p>People often mix potholes up with other road problems. Here is how to tell them apart.</p>
+    </header>
+    <div class="counts">
+      <article class="count-card yes reveal" style="--rd:0s">
+        <div class="art"><svg viewBox="0 0 240 140" role="img" aria-label="A round hole in the road surface"><rect class="ill-asphalt" width="240" height="140"/><path d="M0 22 L240 22 M0 118 L240 118" stroke="var(--ill-road-edge)" stroke-width="3" stroke-dasharray="26 22" opacity=".55" fill="none"/><path class="ill-crack" d="M70 74 L46 68 L30 78 M170 62 L196 54 L210 64 M120 38 L118 24"/><path class="rim" d="M66 72 C70 46 100 38 124 38 C156 36 178 50 182 70 C184 92 160 104 128 104 C94 108 64 96 66 72 Z" fill="var(--ill-rim)"/><path class="hole" d="M82 72 C86 56 106 52 124 52 C148 52 164 60 168 72 C164 86 148 92 126 92 C100 94 84 86 82 72 Z" fill="var(--ill-hole)"/><path d="M98 72 C102 64 116 62 128 62 C144 62 154 67 156 74 C152 82 142 84 128 84 C112 86 100 80 98 72 Z" fill="var(--ill-hole-deep)"/></svg></div>
+        <div class="txt"><span class="tag yes">Counts</span><h3 class="h4">Pothole</h3>
+          <p>A hole in the road surface, usually round, where the pavement has broken down through its whole thickness. (<a href="https://vitrinelinguistique.oqlf.gouv.qc.ca/fiche-gdt/fiche/8352451/nid-de-poule" target="_blank" rel="noopener noreferrer">Office québécois de la langue française</a>)</p>
+          <p>It forms from the top down, from weather and wear, and it peaks in late winter and spring. (<a href="https://www.theweathernetwork.com/en/news/science/explainers/explained-from-potholes-to-sinkholes-understanding-the-hidden-dangers-beneath-our-roads" target="_blank" rel="noopener noreferrer">The Weather Network</a>)</p></div>
+      </article>
+      <article class="count-card reveal" style="--rd:.12s">
+        <div class="art"><svg viewBox="0 0 240 140" role="img" aria-label="A road collapsing into a large empty space underground"><rect class="ill-soil" x="8" y="46" width="224" height="90" rx="3"/><circle cx="179" cy="116" r="3" fill="rgba(0,0,0,.14)"/><circle cx="111" cy="133" r="2" fill="rgba(0,0,0,.14)"/><circle cx="139" cy="115" r="3" fill="rgba(0,0,0,.14)"/><circle cx="33" cy="110" r="2" fill="rgba(0,0,0,.14)"/><circle cx="115" cy="130" r="2" fill="rgba(0,0,0,.14)"/><circle cx="117" cy="134" r="2" fill="rgba(0,0,0,.14)"/><circle cx="166" cy="115" r="2" fill="rgba(0,0,0,.14)"/><circle cx="207" cy="113" r="2.5" fill="rgba(0,0,0,.14)"/><circle cx="91" cy="111" r="2.5" fill="rgba(0,0,0,.14)"/><circle cx="60" cy="104" r="2" fill="rgba(0,0,0,.14)"/><circle cx="178" cy="128" r="2" fill="rgba(0,0,0,.14)"/><path class="ill-void" d="M50 46 Q36 122 120 132 Q204 122 190 46 Z"/><path d="M68 58 Q66 112 120 120 Q174 112 172 58 Z" fill="rgba(255,255,255,.07)"/><path class="ill-asphalt" d="M8 30 L62 30 L68 46 L8 46 Z"/><path class="ill-asphalt" d="M232 30 L178 30 L172 46 L232 46 Z"/><path class="ill-asphalt-hi" d="M8 30 L62 30 L63 34 L8 34 Z"/><path class="ill-asphalt-hi" d="M232 30 L178 30 L177 34 L232 34 Z"/><path class="ill-asphalt" d="M82 56 l28 10 l-5 9 l-28 -10 z"/><path class="ill-asphalt" d="M132 70 l26 -8 l5 9 l-26 8 z"/><path d="M120 80 L120 108 M111 99 L120 110 L129 99" stroke="#9AA0A4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity=".8"/></svg></div>
+        <div class="txt"><span class="tag no">Not this</span><h3 class="h4">Sinkhole</h3>
+          <p>A collapse that starts underground, when water washes away soil or dissolves rock. It opens from the bottom up, is not tied to the seasons, and can swallow far more than a tire. (<a href="https://www.theweathernetwork.com/en/news/science/explainers/explained-from-potholes-to-sinkholes-understanding-the-hidden-dangers-beneath-our-roads" target="_blank" rel="noopener noreferrer">The Weather Network</a>)</p></div>
+      </article>
+      <article class="count-card reveal" style="--rd:.24s">
+        <div class="art"><svg viewBox="0 0 240 140" role="img" aria-label="Thin cracks and a groove running across the road"><rect class="ill-asphalt" width="240" height="140"/><path class="ill-crack" d="M14 108 L58 90 L86 98 L124 66 L160 78 L226 36 M124 66 L132 40 L150 30 M86 98 L92 124"/><path d="M10 54 L230 70 M10 64 L230 80" stroke="var(--ill-road-edge)" stroke-width="3" stroke-linecap="round" fill="none" opacity=".7"/></svg></div>
+        <div class="txt"><span class="tag no">Not yet</span><h3 class="h4">Cracks and worn grooves</h3>
+          <p>Thin cracks and wheel grooves are signs of an ageing road, and they are often where a pothole starts. They are not potholes until a piece of pavement breaks away.</p></div>
+      </article>
+    </div>
+    <p class="count-note reveal"><strong>What this site shows:</strong> a record of where City crews patched with a machine, not a list of every hole in the road. See a dangerous hole or a sinkhole? Call 311 right away (511 on highways). (<a href="https://montreal.ca/en/how-to/report-pothole" target="_blank" rel="noopener noreferrer">City of Montréal, Reporting a pothole</a>)</p>
+
+    <h3 class="sub-h reveal">What potholes cost us</h3>
+    <p class="sub-p reveal">A pothole can damage a car's tires, wheels and suspension, throw a cyclist off balance, and keep City crews busy all spring. Here are four numbers that show the size of it.</p>
+    <div class="pg-facts">
+      <article class="fact reveal" style="--rd:0s"><b>120,000 to 200,000</b><p>potholes repaired every year on the City's main (arterial) roads alone.</p><p class="src">Source: <a href="https://montreal.ca/en/articles/maintaining-roads-all-year-long-20383" target="_blank" rel="noopener noreferrer">City of Montréal</a></p></article>
+      <article class="fact reveal" style="--rd:.08s"><b>Nearly 50%</b><p>more roadside flat-tire calls in Montréal in January and February 2026 than a year earlier, according to CAA-Québec.</p><p class="src">Source: <a href="https://www.ctvnews.ca/montreal/article/potholes-in-montreal-are-catastrophic-says-mayor/" target="_blank" rel="noopener noreferrer">CTV News, 2 Feb 2026</a></p></article>
+      <article class="fact reveal" style="--rd:.16s"><b>4,200</b><p>pothole reports from residents to 311 from January 1 to early February 2026. CTV News called the number unprecedented.</p><p class="src">Source: <a href="https://www.ctvnews.ca/montreal/article/potholes-in-montreal-are-catastrophic-says-mayor/" target="_blank" rel="noopener noreferrer">CTV News, 2 Feb 2026</a></p></article>
+      <article class="fact reveal" style="--rd:.24s"><b>Nearly 22,000</b><p>potholes filled in just two weeks, from April 20 to May 3, 2026, during the City's patching operations.</p><p class="src">Source: <a href="https://montreal.ca/communiques-de-presse/ladministration-martinez-ferrada-met-le-pied-sur-laccelerateur-pour-colmater-les-nids-de-poule" target="_blank" rel="noopener noreferrer">City of Montréal news release, 6 May 2026</a></p></article>
+    </div>
+  </section>
+
+  <div class="road reveal" aria-hidden="true"><span class="badge"><svg viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="20" cy="35" rx="13" ry="3" fill="rgba(0,0,0,.2)"/><rect x="6" y="31" width="28" height="5" rx="2" fill="#262A2D" stroke="var(--muted)" stroke-width="1"/><path d="M12 31 L17 6 H23 L28 31 Z" fill="var(--accent)"/><path d="M15.3 20 H24.7 L25.8 25 H14.2 Z M17 11.5 H23 L23.8 15 H16.2 Z" fill="#F5F2E9"/></svg></span></div>
+
+  <!-- 4. how to use the map -->
+  <section class="sec" id="how" aria-labelledby="h-how">
+    <header class="pg-sec-head reveal">
+      <p class="eyebrow">How to use the map</p>
+      <h2 id="h-how">Five things you can do on the map</h2>
+      <p>Open the map page and try these. Each one takes a few seconds.</p>
+    </header>
+    <div class="how">
+      <ol class="how-list">
+        <li class="reveal"><div class="ico-circle"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.2"/><path d="M15.2 15.2L20 20"/></svg></div><div><h3>Explore and search</h3><p>Pan and zoom, search for a street or a place, and switch years on and off. Zoom in close to see each patching stop as a dot.</p></div></li>
+        <li class="reveal"><div class="ico-circle"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 3.5v14.2l3.4-3.1 2.5 5.4 2.6-1.2-2.5-5.3 4.6-.3z"/></svg></div><div><h3>Read the numbers</h3><p>Click a street or pick a borough to see its stops by year and by month, and how it compares with the rest of the Island.</p></div></li>
+        <li class="reveal"><div class="ico-circle"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8.4 18H14a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5.6"/></svg></div><div><h3>Plan a route</h3><p>Choose a start and an end, pick car, bike or walking, and see the patching stops along the way.</p></div></li>
+        <li class="reveal"><div class="ico-circle"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 2.8h11A1.5 1.5 0 0 1 19 4.3v16.9l-7-4.7-7 4.7V4.3a1.5 1.5 0 0 1 1.5-1.5z"/></svg></div><div><h3>Save what matters</h3><p>Bookmark a spot, a street, a borough or a route. Everything you save is kept on this device and lives on the My Saves page.</p></div></li>
+        <li class="reveal"><div class="ico-circle"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg></div><div><h3>Report a pothole</h3><p>Press Report a pothole, click the spot on the map and say how bad it is. Other readers can then see it.</p></div></li>
+      </ol>
+      <div class="mapkey reveal">
+        <svg viewBox="0 0 560 340" role="img" aria-labelledby="mapkey-t"><title id="mapkey-t">A sketch of the map: streets drawn darker and thicker where there were more patching stops, coloured dots for single stops, and an orange route.</title><rect class="map-bg" width="560" height="340"/><path class="map-park" d="M0 0 H150 V70 H70 L0 40 Z"/><path class="map-water" d="M560 210 C500 220 470 270 390 300 C350 316 320 330 300 340 H560 Z"/><path class="map-street" stroke-width="9" d="M70 0 V340"/><path class="map-street" stroke-width="9" d="M150 0 V340"/><path class="map-street" stroke-width="9" d="M240 0 V340"/><path class="map-street" stroke-width="9" d="M330 0 V340"/><path class="map-street" stroke-width="9" d="M420 0 V340"/><path class="map-street" stroke-width="9" d="M500 0 V340"/><path class="map-street" stroke-width="9" d="M0 50 H560"/><path class="map-street" stroke-width="9" d="M0 110 H560"/><path class="map-street" stroke-width="9" d="M0 170 H560"/><path class="map-street" stroke-width="9" d="M0 235 H560"/><path class="map-street" stroke-width="9" d="M0 295 H560"/><path class="map-street" stroke-width="12" d="M0 320 C140 300 260 210 330 170 S500 70 560 40"/><path d="M70 170 H330" fill="none" stroke="var(--s5)" stroke-width="7.5" stroke-linecap="round"/><path d="M240 50 V235" fill="none" stroke="var(--s4)" stroke-width="6.5" stroke-linecap="round"/><path d="M150 110 H500" fill="none" stroke="var(--s3)" stroke-width="5" stroke-linecap="round"/><path d="M420 110 V295" fill="none" stroke="var(--s2)" stroke-width="4" stroke-linecap="round"/><path d="M0 235 H330" fill="none" stroke="var(--s1)" stroke-width="3" stroke-linecap="round"/><circle class="dotp" cx="188.2" cy="174.2" r="4.2" fill="var(--c2024)"/><circle class="dotp" cx="191" cy="166.9" r="4.2" fill="var(--c2025)"/><circle class="dotp" cx="194.8" cy="166.9" r="4.2" fill="var(--c2024)"/><circle class="dotp" cx="144.8" cy="173.1" r="4.2" fill="var(--c2021)"/><circle class="dotp" cx="223.8" cy="169.5" r="4.2" fill="var(--c2025)"/><circle class="dotp" cx="240.2" cy="173.3" r="4.2" fill="var(--c2021)"/><circle class="dotp" cx="82.4" cy="167.4" r="4.2" fill="var(--c2021)"/><circle class="dotp" cx="270.6" cy="170.9" r="4.2" fill="var(--c2022)"/><circle class="dotp" cx="206.4" cy="170" r="4.2" fill="var(--c2021)"/><circle class="dotp" cx="186.7" cy="175" r="4.2" fill="var(--c2021)"/><circle class="dotp" cx="252.2" cy="167.3" r="4.2" fill="var(--c2023)"/><circle class="dotp" cx="78.4" cy="166.1" r="4.2" fill="var(--c2021)"/><circle class="dotp" cx="289" cy="174.6" r="4.2" fill="var(--c2021)"/><circle class="dotp" cx="244.3" cy="85" r="4.2" fill="var(--c2024)"/><circle class="dotp" cx="239" cy="227.1" r="4.2" fill="var(--c2022)"/><circle class="dotp" cx="237.7" cy="189.9" r="4.2" fill="var(--c2023)"/><circle class="dotp" cx="239.1" cy="57" r="4.2" fill="var(--c2022)"/><circle class="dotp" cx="236" cy="91.2" r="4.2" fill="var(--c2024)"/><circle class="dotp" cx="240.6" cy="82.3" r="4.2" fill="var(--c2022)"/><circle class="dotp" cx="242.7" cy="231.5" r="4.2" fill="var(--c2024)"/><circle class="dotp" cx="239.2" cy="68.7" r="4.2" fill="var(--c2023)"/><circle class="dotp" cx="244.7" cy="210.8" r="4.2" fill="var(--c2021)"/><circle class="dotp" cx="238.9" cy="92.5" r="4.2" fill="var(--c2025)"/><circle class="dotp" cx="190" cy="107.1" r="4.2" fill="var(--c2023)"/><circle class="dotp" cx="154.5" cy="113.3" r="4.2" fill="var(--c2024)"/><circle class="dotp" cx="171.6" cy="110.8" r="4.2" fill="var(--c2022)"/><circle class="dotp" cx="154.1" cy="111.2" r="4.2" fill="var(--c2022)"/><circle class="dotp" cx="485.5" cy="110.7" r="4.2" fill="var(--c2024)"/><circle class="dotp" cx="210.5" cy="114.1" r="4.2" fill="var(--c2025)"/><circle class="dotp" cx="234.2" cy="112.4" r="4.2" fill="var(--c2025)"/><circle class="dotp" cx="223.3" cy="113.8" r="4.2" fill="var(--c2025)"/><circle class="dotp" cx="172.9" cy="106.1" r="4.2" fill="var(--c2025)"/><circle class="dotp" cx="417.4" cy="290.1" r="4.2" fill="var(--c2023)"/><circle class="dotp" cx="424" cy="187.8" r="4.2" fill="var(--c2025)"/><circle class="dotp" cx="422.2" cy="138.1" r="4.2" fill="var(--c2022)"/><circle class="dotp" cx="421.5" cy="199.8" r="4.2" fill="var(--c2021)"/><circle class="dotp" cx="424.2" cy="158.9" r="4.2" fill="var(--c2021)"/><circle class="dotp" cx="419.1" cy="120.3" r="4.2" fill="var(--c2021)"/><circle class="dotp" cx="56.9" cy="235.7" r="4.2" fill="var(--c2022)"/><circle class="dotp" cx="26.8" cy="234.5" r="4.2" fill="var(--c2023)"/><circle class="dotp" cx="218.7" cy="235.8" r="4.2" fill="var(--c2022)"/><circle class="dotp" cx="198.9" cy="234.7" r="4.2" fill="var(--c2023)"/><circle class="dotp" cx="235.9" cy="230.2" r="4.2" fill="var(--c2021)"/><path d="M150 295 V235 H330 V110 H500 V50" fill="none" stroke="var(--line-halo, var(--text))" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" opacity=".92"/><path d="M150 295 V235 H330 V110 H500 V50" fill="none" stroke="var(--pick)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="150" cy="295" r="9" fill="var(--saved)" stroke="var(--line-halo, var(--text))" stroke-width="3"/><circle cx="150" cy="295" r="3.3" fill="var(--sv-ink, #23272B)"/><path d="M500 50 V12" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/><path d="M500 12 H526 L520 22 L526 32 H500 Z" fill="var(--text)"/><g><rect x="88" y="134" width="128" height="24" rx="12" fill="var(--card)" stroke="var(--border)"/><text class="map-label" x="152" y="150" text-anchor="middle">Darker = more stops</text></g><g><rect x="344" y="128" width="118" height="24" rx="12" fill="var(--card)" stroke="var(--border)"/><text class="map-label" x="403" y="144" text-anchor="middle">One dot = one stop</text></g><g><rect x="166" y="252" width="84" height="24" rx="12" fill="var(--card)" stroke="var(--border)"/><text class="map-label" x="208" y="268" text-anchor="middle">Your route</text></g></svg>
+        <div class="pg-legend">
+          <div class="pg-legend-row"><span class="lab">Dots</span><span class="yr" style="--c:var(--c2021)"><i></i>2021</span><span class="yr" style="--c:var(--c2022)"><i></i>2022</span><span class="yr" style="--c:var(--c2023)"><i></i>2023</span><span class="yr" style="--c:var(--c2024)"><i></i>2024</span><span class="yr" style="--c:var(--c2025)"><i></i>2025</span></div>
+          <div class="pg-legend-row"><span class="lab">Streets</span><span class="ramp" aria-hidden="true"><i style="--c:var(--s1);height:3px"></i><i style="--c:var(--s2);height:4px"></i><i style="--c:var(--s3);height:5px"></i><i style="--c:var(--s4);height:6px"></i><i style="--c:var(--s5);height:8px"></i></span><span>Darker and thicker means more stops</span></div>
+          <div class="pg-legend-row"><span class="lab">Route</span><span>The orange line is the trip you plan.</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- the "read with care" box -->
+  <aside class="databox reveal" id="data-box" aria-labelledby="h-data" style="margin-top:clamp(28px,4vw,48px)">
+    <div class="ico-circle"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l7 3v5.5c0 4.2-2.9 7.6-7 9.5-4.1-1.9-7-5.3-7-9.5V6z"/><path d="M12 10.8v5M12 7.7v.1"/></svg></div>
+    <div>
+      <h2 id="h-data">Read with care: about the data and its limits</h2>
+      <ul>
+        <li>Only patching done by the City's machines is counted. Hand repairs are not.</li>
+        <li>One stop can cover several nearby holes, and GPS positions can be off by a few metres.</li>
+        <li>It shows where crews patched, mostly on main roads. It does not show every pothole that exists.</li>
+      </ul>
+    </div>
+    <a class="btn-line" href="about.html">About the data <span aria-hidden="true">&rarr;</span></a>
+  </aside>
+
+  <!-- closing call to action -->
+  <section class="cta reveal" aria-labelledby="h-cta">
+    <div>
+      <h2 id="h-cta">Ready to look at your own street?</h2>
+      <p>Open the map, find where you drive, ride or walk, and see what the records say.</p>
+    </div>
+    <div class="cta-actions">
+      <a class="b-dark" href="map.html">Explore the map <span aria-hidden="true">&rarr;</span></a>
+      <a class="b-light" href="map.html"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>Report a pothole</a>
+    </div>
+  </section>
+
+  <p class="foot">Data: City of Montréal open data, shared under the Creative Commons Attribution 4.0 licence. Basemap: OpenFreeMap, &copy; OpenMapTiles, data from OpenStreetMap. All drawings on this page are original. <a href="about.html">About the data and its limits</a></p>
+</main>
+<script src="pages.js" defer></script>
 <script src="nav.js" defer></script>
+
 </body>
 </html>

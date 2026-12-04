@@ -3,49 +3,237 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>About this map: Montreal pothole patches</title>
-<link rel="icon" href="data:,">
+<title>About the data | What the Hole?</title>
+<meta name="description" content="Where the pothole-patching data comes from, how it was cleaned, what it can and cannot tell you, and the licences behind it.">
+<meta property="og:site_name" content="What the Hole?">
+<meta property="og:type" content="website">
+<meta property="og:title" content="About the data | What the Hole?">
+<meta property="og:description" content="Where the pothole-patching data comes from, how it was cleaned, what it can and cannot tell you, and the licences behind it.">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z' fill='none' stroke='%23E2733C' stroke-width='2.4' stroke-linejoin='round'/%3E%3Ccircle cx='12' cy='10' r='2.6' fill='none' stroke='%23E2733C' stroke-width='2.2'/%3E%3C/svg%3E">
+
+<!-- pick the saved theme before the page paints, so there is no flash of the wrong colours -->
+<script>
+(function () {
+  document.documentElement.className += " js";
+  var t = "";
+  try { t = (JSON.parse(localStorage.getItem("wth-settings")) || {}).theme; } catch (e) {}
+  if (t !== "dark" && t !== "light") {
+    t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  document.documentElement.setAttribute("data-theme", t);
+})();
+</script>
+
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="pages.css">
 </head>
-<body class="about-page">
+<body>
 
-<main class="story">
-  <p><a href="index.html">Back to the map</a></p>
-  <h1>About this map and its data</h1>
+<div class="topline" aria-hidden="true"></div>
+<div class="head">
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="What the Hole? home">
+      <svg class="pin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.6"/></svg>
+      <span class="brand-name">What the Hole<span class="q">?</span></span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a href="index.html">Home</a>
+      <a href="map.html">Map &amp; Statistics</a>
+      <a href="about.html" aria-current="page">About</a>
+    </nav>
+    <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch to dark mode" aria-pressed="false">
+      <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+  </header>
+</div>
 
-  <p class="lede">Montreal's central road crews log the date and GPS position of each pothole-patching stop, then publish the records as one file per year. Those files are hard to read as a picture. This map sets 2024 beside 2025 for central Montréal, with 21,205 stops in all.</p>
+<a class="skip" href="#main">Skip to the content</a>
+<main class="pg" id="main">
 
-  <p><strong>This map is for</strong> a Montreal driver or cyclist planning a route through central Montréal.</p>
-  <p><strong>What you can do here:</strong> switch 2024 and 2025 on and off to compare both years, click any dot to see the date it was patched, and click a street to see how many stops were recorded on that block, by year and by month.</p>
+  <header class="about-head">
+    <div>
+      <p class="eyebrow">About</p>
+      <h1>About the data<span class="pg-dot">.</span></h1>
+      <p class="pg-lede">Where the records come from, what they can tell you, what they cannot, and the licences that let me share them. Read this before you quote a number from the map.</p>
+    </div>
+    <svg class="about-art ill" viewBox="0 84 380 216" role="img" aria-labelledby="about-art-t"><title id="about-art-t">A drawing of a cracked pothole with a map pin hovering above it, and a traffic cone beside it.</title><ellipse class="ab-ground" cx="190" cy="224" rx="176" ry="38" fill="var(--ill-shadow)"/><g class="ab-hole" transform="translate(24 112) scale(1.7)"><g fill="none" stroke="var(--ab-crack)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M106 36 L122 28 L130 32 M122 28 L128 18"/><path d="M32 54 L16 60 L8 56 M16 60 L12 72"/><path d="M70 70 L74 82 L68 88"/><path d="M58 22 L56 8 L62 2"/></g><path d="M26 46 C22 32 38 20 58 22 C72 14 98 18 106 32 C120 42 112 62 92 66 C80 76 52 74 42 66 C32 66 28 56 26 46 Z" fill="#262A2D" stroke="#D9CDB8" stroke-width="5" stroke-linejoin="round"/><path d="M40 46 C38 38 48 32 62 34 C72 30 90 34 94 42 C100 50 90 58 76 58 C64 64 50 62 46 56 C42 54 40 50 40 46 Z" fill="#0F1113"/><path d="M52 40 C58 36 68 36 74 38" stroke="#4B5258" stroke-width="2" fill="none" stroke-linecap="round" opacity=".7"/></g><ellipse class="ab-ring" cx="146.4" cy="190" rx="30" ry="9" fill="none" stroke="#E2733C" stroke-width="2.5" stroke-dasharray="5 5"/><ellipse class="ab-ring ab-ring2" cx="146.4" cy="190" rx="48" ry="14" fill="none" stroke="#E2733C" stroke-width="2" opacity=".45"/><g class="ab-pin"><g transform="translate(111.2 100.4) scale(1.1)"><path d="M32 76 C32 76 6 48 6 29 A26 26 0 1 1 58 29 C58 48 32 76 32 76 Z" fill="#E2733C"/><circle cx="32" cy="29" r="12" fill="#F5F2E9"/><circle cx="32" cy="29" r="5.5" fill="#262A2D"/></g></g><g class="ab-cone" transform="translate(231 148) scale(1.15)"><ellipse cx="40" cy="91" rx="34" ry="4" fill="rgba(0,0,0,.2)"/><rect x="8" y="76" width="64" height="12" rx="4" fill="var(--ab-leg)"/><path d="M34 10 Q40 2 46 10 L64 78 L16 78 Z" fill="#E2733C"/><polygon points="27.65,34 52.35,34 55.9,47 24.1,47" fill="#F5F2E9"/><polygon points="20.8,58 59.2,58 62.7,71 17.3,71" fill="#F5F2E9"/></g><line x1="14" y1="290" x2="366" y2="290" stroke="#E2733C" stroke-width="4" stroke-linecap="round" stroke-dasharray="26 16"/></svg>
+  </header>
 
-  <p><strong>Read with care:</strong> the two years do not cover the same months. In this area, 2024 has no stops in February, April 2024 has only 41 stops against 3,871 in April 2025, and 2025 has none in May. More dots for 2025 do not mean the city patched more that year.</p>
+  <div class="pg-glance" role="group" aria-label="The data at a glance">
+    <div class="g"><b data-v="stops">&ndash;</b><span>patching stops recorded</span></div>
+    <div class="g"><b data-v="boroughs">&ndash;</b><span>boroughs, plus the linked cities</span></div>
+    <div class="g"><b data-v="blocks">&ndash;</b><span>street blocks patched at least once</span></div>
+    <div class="g"><b data-v="allfive">&ndash;</b><span>street blocks patched in all five years</span></div>
+  </div>
 
-  <h2>How to read this map</h2>
-  <ol class="steps">
-    <li><span class="yr">A dot</span>One stop made by a city patching crew, recorded by GPS. One stop can cover several potholes. Some dots sit a few metres off the street, most likely because of GPS error.</li>
-    <li><span class="yr">A colour</span>The year of the stop: blue for 2024, amber for 2025.</li>
-    <li><span class="yr">A click on a dot</span>Shows the date of the stop and links to the city's data.</li>
-    <li><span class="yr">A click on a street</span>Highlights one block of that street (the piece between two intersections) and shows its name and how many stops the city recorded there, by year and by month. The numbers on the left change to match.</li>
-  </ol>
+  <div class="about-grid">
+    <nav class="toc" aria-label="On this page">
+      <h2>On this page</h2>
+      <ol>
+        <li><a href="#s-data">The data in short</a></li>
+        <li><a href="#s-receipt">From file to map</a></li>
+        <li><a href="#s-when">When the machines ran</a></li>
+        <li><a href="#s-care">Read with care</a></li>
+        <li><a href="#s-publisher">What the publisher says</a></li>
+        <li><a href="#s-licences">Licences and credit</a></li>
+        <li><a href="#s-sources">Sources and images</a></li>
+        <li><a href="#s-privacy">What this site keeps</a></li>
+        <li><a href="#s-limits">Limits of the project</a></li>
+      </ol>
+    </nav>
 
-  <section class="aside">
-    <h2>Not in this iteration</h2>
-    <p>The whole city and the other years. The city has published these records since December 2016. This version shows one area and two years, so the files stay small enough to load quickly on a phone.</p>
-    <p>Ranking streets. This version counts the stops on the street segment you click, but it does not rank streets or show which ones were patched in both years.</p>
-    <p>Street and borough search. You can only reach a street by clicking the map.</p>
-    <p>Moving each dot onto its street. Dots are drawn where the city's GPS put them, so some sit a few metres off the road. Each stop is matched to its nearest street segment for the street counts, which does not move the dot.</p>
-    <p>Live data and new reports. The file only records patches already made. Taking reports from the public would need a server.</p>
+    <div class="doc">
 
-    <h2>Where this comes from</h2>
-    <p>Patch dates and positions: the City of Montréal's open data portal, <a href="https://donnees.montreal.ca/dataset/refection-de-chaussee-par-remplissage-mecanise-de-nid-de-poule">Travaux de colmatage mécanisé de nid-de-poule des chaussées</a> (Service des infrastructures du réseau routier), licence <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> (Attribution), accessed 2 October 2026. I kept 2024 and 2025, the stops inside central Montréal, and each stop's date and year. No rows were missing a location or a date, and 4 rows dated outside 2024 and 2025 were removed. The 2025 records run from 18 January to 20 May 2025.</p>
-    <p>Streets: the City of Montréal's <a href="https://donnees.montreal.ca/dataset/geobase">Géobase, réseau routier</a> (Service des infrastructures du réseau routier, Division de la géomatique), licence <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> (Attribution), accessed 10 November 2026. I kept the segments inside central Montréal and left out tunnels. Each stop is matched to its nearest street segment within 30 m. 274 of the 21,205 stops were farther than that and are counted only in the whole-area total. 159 stops had a tunnel as their nearest street and were matched to the nearest surface street instead, or left unmatched if none was within 30 m.</p>
-    <p class="note">The city's file covers only central crews using mechanized patchers, mostly on main roads. Borough repairs and manual fixes are missing, so a street with no dots may simply not be covered. One dot can stand for several potholes, and the GPS position can be off by a few metres. Nothing here is road-safety or legal advice. Basemap © OpenStreetMap contributors.</p>
-  </section>
+      <section id="s-data" aria-labelledby="h-data">
+        <h2 id="h-data"><span class="num" aria-hidden="true">1</span>The data in short</h2>
+        <p>Each year, the City of Montréal runs machines that fill potholes. The machine has a GPS receiver, so every time it works on a spot, that spot is logged with a date. The City publishes these logs as open data, one file per year. I call each logged spot a <dfn>patching stop</dfn>.</p>
+        <p>This site draws every stop from <span data-v="periodlong">2021 to 2025</span> and joins it to the City's street network and its pavement condition surveys. Here is every dataset behind the map.</p>
+        <div class="tbl-wrap" role="region" aria-label="Datasets used on this site" tabindex="0">
+          <table class="tbl">
+            <thead><tr><th scope="col">Dataset</th><th scope="col">What I use it for</th><th scope="col">Period</th><th scope="col">Licence</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><a href="https://donnees.montreal.ca/dataset/refection-de-chaussee-par-remplissage-mecanise-de-nid-de-poule" target="_blank" rel="noopener noreferrer">Pothole patching (mechanized)</a><span class="pg-small">Travaux de colmatage mécanisé de nid-de-poule des chaussées. City of Montréal, road network infrastructure department (SIRR).</span></th><td>The dots: one for each patching stop.</td><td>2021 to 2025 here. The City's file starts in December 2016.</td><td><span class="pill">CC BY 4.0</span></td></tr>
+              <tr><th scope="row"><a href="https://donnees.montreal.ca/dataset?q=g%C3%A9obase+r%C3%A9seau+routier" target="_blank" rel="noopener noreferrer">Street network (Géobase)</a><span class="pg-small">Géobase, réseau routier. City of Montréal.</span></th><td>The street lines and names. Each stop is matched to its nearest street.</td><td>Updated weekly by the City.</td><td><span class="pill">CC BY 4.0</span></td></tr>
+              <tr><th scope="row"><a href="https://donnees.montreal.ca/dataset?q=indicateurs+de+condition+des+chauss%C3%A9es" target="_blank" rel="noopener noreferrer">Pavement condition indicators</a><span class="pg-small">Indicateurs de condition des chaussées du réseau routier. City of Montréal.</span></th><td>Street condition scores. <abbr title="Pavement Condition Index">PCI</abbr> runs from 100 (best) to 0 (worst). <abbr title="International Roughness Index">IRI</abbr> measures bumpiness, and lower is smoother.</td><td>Local streets surveyed in 2022, main roads in 2024.</td><td><span class="pill">CC BY 4.0</span></td></tr>
+              <tr><th scope="row"><a href="https://donnees.montreal.ca/dataset?q=limites+administratives+de+l%27agglom%C3%A9ration" target="_blank" rel="noopener noreferrer">Administrative boundaries</a><span class="pg-small">Limites administratives de l'agglomération. City of Montréal.</span></th><td>Borough outlines and names.</td><td>Current outlines.</td><td><span class="pill">CC BY 4.0</span></td></tr>
+              <tr><th scope="row">Basemap<span class="pg-small">OpenStreetMap data, served by <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> with the <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a> design.</span></th><td>The streets, parks and water under the dots.</td><td>Always the latest.</td><td><span class="pill">ODbL 1.0</span></td></tr>
+              <tr><th scope="row">Route planner<span class="pg-small">Nominatim and Photon find places. OSRM and Valhalla draw routes. All use OpenStreetMap data.</span></th><td>Finding a start and an end, and drawing the trip.</td><td>Always the latest.</td><td><span class="pill">Each service has its own terms</span></td></tr>
+              <tr><th scope="row">Reader reports<span class="pg-small">Made by readers on this site and stored with Google Firebase (Cloud Firestore). <a href="#s-reports">How they are built</a>.</span></th><td>The reported pins.</td><td>Since this site opened.</td><td><span class="pill">Not an official record</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-  <p><a href="index.html">Back to the map</a></p>
+      <section id="s-receipt" aria-labelledby="h-receipt">
+        <h2 id="h-receipt"><span class="num" aria-hidden="true">2</span>From file to map</h2>
+        <p>Raw files are messy, so I cleaned them before drawing anything. This is what happened to the records, step by step. The numbers below come straight from the same summary file the map reads.</p>
+        <ol class="flow">
+          <li><b data-v="read">&ndash;</b><span>rows read from the City's yearly files</span></li>
+          <li class="out"><b data-v="dupes">&ndash;</b><span>second copies dropped (the same stop listed twice)</span></li>
+          <li class="out"><b data-v="outside">&ndash;</b><span>dropped for sitting outside the Island of Montréal</span></li>
+          <li class="keep"><b data-v="kept">&ndash;</b><span>stops kept and drawn as dots</span></li>
+          <li><b data-v="matched">&ndash;</b><span>matched to a street within <span data-v="snap">50</span> metres</span></li>
+        </ol>
+        <p class="muted" style="margin-top:12px">Matching is like a magnet that pulls each dot to the nearest street. <span data-v="unmatched">&ndash;</span> kept stops had no street close enough, so they show as dots but are not counted in any street's total.</p>
+      </section>
+
+      <section id="s-when" aria-labelledby="h-when">
+        <h2 id="h-when"><span class="num" aria-hidden="true">3</span>When the machines ran</h2>
+        <p>The machines do not work all year. They run in campaigns, mostly from winter into spring, and each year's campaign has different dates. The table shows how many stops were logged in each month. The busiest month overall is <strong data-v="peak">&ndash;</strong>.</p>
+        <div class="tbl-wrap" role="region" aria-label="Patching stops by year and month" tabindex="0" id="heat-box"><p style="padding:14px 16px" class="muted">The table appears when the numbers load.</p></div>
+        <p style="margin-top:12px">This matters for fairness. In 2021 the records cover only about seven weeks, while in 2023 they cover about ten months. A year with more dots does not mean the City patched more roads, only that its machines logged more.</p>
+      </section>
+
+      <section id="s-care" aria-labelledby="h-care">
+        <h2 id="h-care"><span class="num" aria-hidden="true">4</span>Read with care</h2>
+        <p>Seven things to keep in mind before you draw a conclusion from the map.</p>
+        <ol class="cares">
+          <li><h3>A stop is not a pothole</h3><p>One logged position may cover several nearby potholes, so the number of stops is not the number of holes.</p></li>
+          <li><h3>Only machine patching is counted</h3><p>Repairs done by hand are not in the file, and repairs done by the boroughs are not included either.</p></li>
+          <li><h3>The file leans toward main roads</h3><p>The City's mechanized patching concentrates on the arterial network, the busy main streets. Quiet side streets are under-represented.</p></li>
+          <li><h3>Positions are approximate</h3><p>GPS precision varies. It is generally a few metres, and it can reach tens of metres near tall obstacles such as buildings. A stop near an intersection can end up matched to the wrong street.</p></li>
+          <li><h3>Years are not equal</h3><p>Each year's machines worked on different dates (see the table above), so compare years with caution.</p></li>
+          <li><h3>Patched does not mean bad</h3><p>A street with many stops was patched many times, not necessarily the worst road. Pair the stop counts with the condition scores, and remember the condition surveys are older than the newest stops.</p></li>
+          <li><h3>Reader reports are unverified</h3><p>Anyone can add a reported pin. It is a reader's word, not a City record.</p></li>
+        </ol>
+      </section>
+
+      <section id="s-publisher" aria-labelledby="h-pub">
+        <h2 id="h-pub"><span class="num" aria-hidden="true">5</span>What the publisher says</h2>
+        <p>The City attaches notes to its datasets. These are the ones that matter most here. The quotes are in French, as published, and the English lines are my own translations.</p>
+        <div class="quotes">
+          <div class="pg-q"><blockquote lang="fr">&laquo;&nbsp;Il s'agit des données brutes sans corrections.&nbsp;&raquo;</blockquote><p class="en">These are the raw data, with no corrections.</p><p class="who-says">Patching dataset, City of Montréal</p></div>
+          <div class="pg-q"><blockquote lang="fr">&laquo;&nbsp;La précision du GPS est variable.&nbsp;&raquo;</blockquote><p class="en">GPS precision varies.</p><p class="who-says">Patching dataset, City of Montréal</p></div>
+          <div class="pg-q"><blockquote lang="fr">&laquo;&nbsp;seulement à titre indicatif&nbsp;&raquo;</blockquote><p class="en">For information only. The street network is not meant for design or works, or for locating assets, and it may not be up to date everywhere.</p><p class="who-says">Géobase road network, City of Montréal</p></div>
+          <div class="pg-q"><blockquote lang="fr">&laquo;&nbsp;partagées à titre informatif et sujettes à modifications&nbsp;&raquo;</blockquote><p class="en">Shared for information and subject to change.</p><p class="who-says">Administrative boundaries, City of Montréal</p></div>
+        </div>
+        <h3>Other limits the publisher lists</h3>
+        <ul class="plain">
+          <li>Only mechanized repairs are counted, and manual repairs are not.</li>
+          <li>Repairs done by the boroughs are not included.</li>
+          <li>Mechanized patching concentrates on the arterial network.</li>
+          <li>One position may cover several nearby potholes.</li>
+          <li>The file is updated at irregular intervals. Its record was last modified on 27 November 2025.</li>
+        </ul>
+        <p style="margin-top:10px">Questions about the data go to the City's open data team: <a href="mailto:donneesouvertes@montreal.ca">donneesouvertes@montreal.ca</a>.</p>
+      </section>
+
+      <section id="s-licences" aria-labelledby="h-lic">
+        <h2 id="h-lic"><span class="num" aria-hidden="true">6</span>Licences and credit</h2>
+        <p>All four City of Montréal datasets are shared under the <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">Creative Commons Attribution 4.0</a> licence (CC BY 4.0).</p>
+        <p class="cite" style="margin-top:10px"><b>Suggested citation from the City's portal:</b> VILLE DE MONTRÉAL. Travaux de colmatage mécanisé de nid-de-poule des chaussées, [Jeu de données], dans Données Québec, 2017, mis à jour le 27 novembre 2025. <a href="https://www.donneesquebec.ca/recherche/dataset/vmtl-refection-de-chaussee-par-remplissage-mecanise-de-nid-de-poule" target="_blank" rel="noopener noreferrer">Données Québec dataset page</a></p>
+        <h3>Everything else on the page</h3>
+        <ul class="plain">
+          <li><strong>Map data:</strong> &copy; OpenStreetMap contributors, under the Open Database Licence (ODbL). <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap copyright</a></li>
+          <li><strong>Basemap tiles and design:</strong> OpenFreeMap and &copy; OpenMapTiles.</li>
+          <li><strong>Map software:</strong> Leaflet (BSD-2-Clause licence), MapLibre GL JS (BSD-3-Clause licence) and the maplibre-gl-leaflet bridge. See each project's page for its licence.</li>
+          <li><strong>Typeface:</strong> Inter, under the SIL Open Font Licence 1.1, loaded from Google Fonts.</li>
+          <li><strong>Reader reports (Google Firebase):</strong> the Firebase JavaScript code is open source under the Apache License 2.0 (<a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener noreferrer">full text</a>). The Firebase services behind it are not open data. They run under Google's <a href="https://firebase.google.com/terms" target="_blank" rel="noopener noreferrer">Firebase Terms of Service</a>.</li>
+        </ul>
+        <h3 id="s-reports">How reader reports are built</h3>
+        <ul class="plain">
+          <li><strong>Database:</strong> Cloud Firestore, Google's online database (Firebase free plan). All reports sit in one shared list, so a new report shows up for everyone.</li>
+          <li><strong>Sign-in:</strong> Firebase Authentication gives each browser a random anonymous ID. No name or email.</li>
+          <li><strong>Code:</strong> the Firebase library (version 10.14.1) loads only when you open the reports.</li>
+        </ul>
+      </section>
+
+      <section id="s-sources" aria-labelledby="h-src">
+        <h2 id="h-src"><span class="num" aria-hidden="true">7</span>Sources and images</h2>
+        <h3>Facts on the Home page</h3>
+        <ul class="sources">
+          <li>City of Montréal, "Maintaining roads all year long". <a href="https://montreal.ca/en/articles/maintaining-roads-all-year-long-20383" target="_blank" rel="noopener noreferrer">montreal.ca</a> <span class="where">(how potholes form, and 120,000 to 200,000 repairs a year on main roads)</span></li>
+          <li>City of Montréal, "Reporting a pothole". <a href="https://montreal.ca/en/how-to/report-pothole" target="_blank" rel="noopener noreferrer">montreal.ca</a> <span class="where">(what to do about a dangerous hole)</span></li>
+          <li>City of Montréal news release, 6 May 2026. <a href="https://montreal.ca/communiques-de-presse/ladministration-martinez-ferrada-met-le-pied-sur-laccelerateur-pour-colmater-les-nids-de-poule" target="_blank" rel="noopener noreferrer">montreal.ca</a> <span class="where">(nearly 22,000 potholes filled from 20 April to 3 May 2026)</span></li>
+          <li>CTV News, 2 February 2026, "Potholes in Montreal are 'catastrophic,' says mayor". <a href="https://www.ctvnews.ca/montreal/article/potholes-in-montreal-are-catastrophic-says-mayor/" target="_blank" rel="noopener noreferrer">ctvnews.ca</a> <span class="where">(4,200 reports to 311, and CAA-Québec's flat-tire calls)</span></li>
+          <li>Office québécois de la langue française, entry "nid-de-poule". <a href="https://vitrinelinguistique.oqlf.gouv.qc.ca/fiche-gdt/fiche/8352451/nid-de-poule" target="_blank" rel="noopener noreferrer">vitrinelinguistique.oqlf.gouv.qc.ca</a> <span class="where">(the definition of a pothole)</span></li>
+          <li>The Weather Network, "Potholes and sinkholes: Uncovering the hidden dangers beneath our roads". <a href="https://www.theweathernetwork.com/en/news/science/explainers/explained-from-potholes-to-sinkholes-understanding-the-hidden-dangers-beneath-our-roads" target="_blank" rel="noopener noreferrer">theweathernetwork.com</a> <span class="where">(pothole versus sinkhole)</span></li>
+        </ul>
+        <h3>Images</h3>
+        <ul class="plain">
+          <li>Every drawing on the Home and About pages, including the construction scene, the freeze and thaw steps and the map sketch, is an original illustration made for this project. There are no stock photos.</li>
+          <li>The map's own pins, dots and icons are drawn for this site.</li>
+        </ul>
+      </section>
+
+      <section id="s-privacy" aria-labelledby="h-priv">
+        <h2 id="h-priv"><span class="num" aria-hidden="true">8</span>What this site keeps</h2>
+        <ul class="plain">
+          <li><strong>On your device only:</strong> your saves, your settings (light or dark mode, dot size and opacity) and your recent places. They never leave your browser, and clearing your browser data removes them.</li>
+          <li><strong>Reader reports:</strong> a report stores its spot, street, borough, how bad it is, the date, and a random anonymous ID made by Firebase. It does not store your name or email, and there is no account to make.</li>
+          <li><strong>Route planning:</strong> the places you type are sent to an OpenStreetMap-based place search, and your start and end go to a free routing service, so they can answer.</li>
+          <li><strong>Fonts:</strong> the typeface loads from Google Fonts.</li>
+        </ul>
+      </section>
+
+      <section id="s-limits" aria-labelledby="h-lim">
+        <h2 id="h-lim"><span class="num" aria-hidden="true">9</span>Limits of the project</h2>
+        <ul class="plain">
+          <li>The map needs an internet connection. Working offline is a next step.</li>
+          <li>The City's earlier files, from 2016 to 2020, are not on the map yet.</li>
+          <li>Reader reports are not sent to the City. To get a hole fixed, call 311.</li>
+          <li>This site shows where patching was logged. It cannot tell you where every pothole is, or why a street was patched.</li>
+        </ul>
+        <p style="margin-top:14px">Developed by Fariha Zaman for GEOG 464 (Programming for Geospatial Technologies) at Concordia University, fall 2026.</p>
+        <div class="end-actions">
+          <a class="btn-go btn-back" href="map.html"><span class="arr" aria-hidden="true">&larr;</span> Back to the map</a>
+          <a class="btn-go btn-mail" href="https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=farihazaman18%40gmail.com&amp;su=What%20the%20Hole%3F" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.8 7.4l8.2 6.1 8.2-6.1"/></svg>Contact the author</a>
+        </div>
+        <p class="end-note">The button opens a new Gmail message to the author. Prefer another mail app? Write to <a href="mailto:farihazaman18@gmail.com">farihazaman18@gmail.com</a>.</p>
+      </section>
+
+    </div>
+  </div>
+
+  <p class="foot">Data: City of Montréal open data, shared under the Creative Commons Attribution 4.0 licence. Basemap: OpenFreeMap, &copy; OpenMapTiles, data from OpenStreetMap. <a href="index.html">Back to the home page</a></p>
 </main>
+<script src="pages.js" defer></script>
 <script src="nav.js" defer></script>
+
 </body>
 </html>
