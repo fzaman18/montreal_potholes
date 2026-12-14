@@ -45,7 +45,7 @@ A3 had one page, two years, one study area and a street click. A4 is the whole p
 
 | A1 pitch (September) | The final site |
 | --- | --- |
-| "The Streets Montreal Keeps Patching": map where potholes come back again and again | Kept. The map shows how many stops each street block had, and the About and Home pages report that 15,753 of 38,185 street blocks were patched at least once and 2,065 in all five years |
+| "The Streets Montreal Keeps Patching": map where potholes come back again and again | Kept. The map shows how many stops each street block had, and the About and Home pages report that 15,759 of 38,182 street blocks were patched at least once and 2,078 in all five years |
 | "10 years of pothole repair records" | Five years, 2021 to 2025. The City's 2016 to 2020 files are CSV and need extra cleaning, and I was worried about file size, so I started at 2021. Earlier years are a next step |
 | "Search any street. See its pothole history." | Built: the search bar and the street panel (counts by year and month, plus a condition score) |
 | A legend of Frequent, Occasional and Rare dots | Darker and thicker street lines for more stops, instead of three fixed groups |
@@ -69,7 +69,7 @@ The path in between: A2 was a minimum viable product (MVP) with 2024 and 2025 in
 
 ## How it works
 
-**The path of the data.** The City's files go into one notebook, `notebooks/a4_island.ipynb`, which writes nine small JSON files to `data/` (16.9 MB in all, none over 5 MB). The page only loads those files and draws them. No server code runs and no key is needed for the map itself.
+**The path of the data.** The City's files go into one notebook, `notebooks/a4_island.ipynb`, which writes ten small JSON files to `data/` (14.7 MB in all, none over 5 MB). The page only loads those files and draws them. No server code runs and no key is needed for the map itself.
 
 | Step | What happens | Where |
 | --- | --- | --- |
@@ -133,7 +133,7 @@ No paid service, no billing account and no secret key is used.
 
 | Service | Used for | Key | Cost and limits | If it fails |
 | --- | --- | --- | --- | --- |
-| GitHub Pages | Hosting the site (public repository) | None | Free. Soft limits of about 1 GB for the site and 100 GB of traffic a month. The site files and data total about 17 MB | The site is unavailable |
+| GitHub Pages | Hosting the site (public repository) | None | Free. Soft limits of about 1 GB for the site and 100 GB of traffic a month. The site files and data total about 15 MB | The site is unavailable |
 | OpenFreeMap | Basemap tiles | None | Free, no stated request limit. Credit is required and shown on the map | Falls back to OpenStreetMap tiles, which ask for light use and credit |
 | OpenStreetMap tile server | Backup basemap | None | Free under the OSM tile policy (no heavy use) | The map shows the dots and streets without a basemap |
 | Leaflet and MapLibre (cdnjs and unpkg) | Map libraries | None | Free | The map does not load |
@@ -152,14 +152,14 @@ Reports are read only when a reader turns the Reported layer on. One visit reads
 | Data | `data/remplissage_niddepoule_2021.gpkg` to `..._2025.gpkg` | The City's patch records as downloaded, one file per year |
 | Data | `data/auscultation-chaussees-2022-local.gpkg`, `data/auscultation-chaussee-2024.gpkg` | The City's pavement condition surveys as downloaded |
 | Data | `data/points_2021.json` to `points_2025.json` | One file per year: longitude, latitude and day of the year for every stop on a street (1.20, 1.68, 2.52, 1.20 and 1.77 MB) |
-| Data | `data/streets_island.json` | The shape of 38,185 street blocks (4.49 MB) |
-| Data | `data/street_info.json` | For each block: name, borough, length, road class, PCI, year of that score and IRI (2.03 MB) |
+| Data | `data/streets_island.json` | The shape of 38,182 street blocks (2.28 MB) |
+| Data | `data/street_info.json` | For each block: name, borough, length, road class, PCI, year of that score and IRI (2.00 MB) |
 | Data | `data/street_counts.json` | Stops per block by year and month (1.49 MB) |
 | Data | `data/street_names.json` | The search list (0.56 MB) |
 | Data | `data/island_summary.json` | The totals and cleaning numbers read by the Home page, About page and map |
 | Processing | `notebooks/mtl_potholes.ipynb` | A2: two years, central box, one GeoJSON |
 | Processing | `notebooks/a3_streets.ipynb` | A3: matches stops to streets in the central box |
-| Processing | `notebooks/a4_island.ipynb` | A4: the whole Island, five years, snapping, pavement scores, all nine JSON files and their checks |
+| Processing | `notebooks/a4_island.ipynb` | A4: the whole Island, five years, snapping, pavement scores, all ten JSON files and their checks |
 | Structure | `site/index.html`, `site/map.html`, `site/saved.html`, `site/about.html` | Home, Map & Statistics, My Saves and About |
 | Presentation | `site/theme.css` | Colours, light and dark mode, layout and the phone rules (shared by all pages) |
 | Presentation | `site/pages.css` | The extra styling and drawings of Home and About |
@@ -233,8 +233,8 @@ All three City of Montréal datasets are shared under Attribution (CC BY 4.0): h
 - Kept only the date, the position and the year of each stop, and dropped the vehicle column. The year comes from each stop's own date.
 - Dropped second copies of a stop (the same date, time and spot), counting each removal.
 - Dropped stops outside the Island box (south 45.40, north 45.72, west -74.00, east -73.40 in degrees).
-- Left tunnels (POSITION 7 to 9) out of the streets that stops can be matched to, because a stop above a tunnel could be matched to the tunnel (the same choice as A3).
-- Matched each stop to its nearest street block within 50 m with `sjoin_nearest`, moved the stop to the closest point on that block, and left a stop where it was, unmatched and not drawn, if no block was within 50 m.
+- Left tunnels (POSITION 7 to 9) out of the streets that stops can be matched to, because a stop above a tunnel could be matched to the tunnel (37 of the 48,034 Géobase segments, the same choice as A3).
+- Matched each stop to its nearest street block within 50 m with `sjoin_nearest`, moved the stop to the closest point on that block, and left a stop where it was, unmatched and not drawn, if no block was within 50 m. The median stop moved 4.3 m, and 95% of stops moved less than 13.8 m.
 - Gave each street block a borough from the Géobase (left side, else right side, else "Other town" for the separate towns), trimmed the spaces at the end of street names, and measured its length.
 - Joined the pavement scores by block ID. Where both surveys covered a block, the 2024 score is used.
 - Simplified street shapes by 2 m and rounded coordinates to 5 decimals (about 1 m), to keep every file under 5 MB.
@@ -247,22 +247,27 @@ All three City of Montréal datasets are shared under Attribution (CC BY 4.0): h
 | Dropped: second copies of a stop | 2,374 |
 | Dropped: outside the Island box | 4 |
 | Kept | 350,347 |
-| Placed on a street (within 50 m) | 349,457 |
-| Not matched (farther than 50 m) | 890 |
-| Street blocks on the map | 38,185 |
+| Géobase segments read | 48,034 |
+| Left out: tunnel sections | 37 |
+| Segments the stops are matched to | 47,997 |
+| Placed on a street (within 50 m) | 349,458 |
+| Not matched (farther than 50 m) | 889 |
+| Street blocks on the map | 38,182 |
 | Street blocks with a pavement score | 32,686 (85.6%) |
-| Street blocks patched at least once | 15,753 (41.3%) |
-| Street blocks patched in all five years | 2,065 (5.4%) |
+| Street blocks patched at least once | 15,759 (41.3%) |
+| Street blocks patched in all five years | 2,078 (5.4%) |
 
-The totals add up: 349,457 placed + 890 not matched = 350,347 kept, and the five yearly files add up to 350,347.
+The totals add up: 349,458 placed + 889 not matched = 350,347 kept, and the five yearly files add up to 350,347.
 
 | Year | Stops kept | On a street | First stop | Last stop |
 | --- | --- | --- | --- | --- |
-| 2021 | 50,316 | 50,291 | 25 January | 17 March |
-| 2022 | 70,022 | 69,855 | 9 February | 20 December |
+| 2021 | 50,316 | 50,292 | 25 January | 17 March |
+| 2022 | 70,022 | 69,854 | 9 February | 20 December |
 | 2023 | 105,665 | 105,088 | 4 January | 7 November |
-| 2024 | 50,387 | 50,282 | 17 January | 30 May |
+| 2024 | 50,387 | 50,283 | 17 January | 30 May |
 | 2025 | 73,957 | 73,941 | 18 January | 20 May |
+
+First stop and last stop use each stop's own date. Five stray stops carry a date outside their file's year: three stops dated 7 November 2023 and one dated 11 April 2023 sit in the 2024 file, and one dated 20 December 2022 sits in the 2023 file. They count toward the year of their date, which is why the last stop of 2023 reads 7 November although almost all of its stops fall between January and early May.
 
 The boroughs with the most stops over the five years are Mercier-Hochelaga-Maisonneuve (41,961), Rosemont-La Petite-Patrie (40,706), Ville-Marie (37,542) and Villeray-Saint-Michel-Parc-Extension (35,597). These are raw totals. A larger borough has more streets to patch, so the page also shows stops per km of street for the comparison.
 
@@ -278,9 +283,9 @@ From the City's own description of the data:
 
 From my own checks:
 
-- The years do not cover the same dates. 2021 runs for about seven weeks (25 January to 17 March) and 2023 for about ten months (4 January to 7 November). A year with more dots does not mean the City patched more that year.
+- The years do not cover the same dates. 2021 runs for about seven weeks (25 January to 17 March), 2022 has no stops from June to October, 2023 runs mainly from January to early May, and 2024 has no February. The 7 November end of 2023 comes from three stray stops (see the note under the table above), so it says little about coverage. A year with more dots does not mean the City patched more that year.
 - Moving a stop onto its street is a choice I made. It puts every dot on a road, but the true spot may have been a few metres away, and a stop near an intersection can be matched to the wrong street.
-- The 890 stops farther than 50 m from any street are not drawn and not counted on any street.
+- The 889 stops farther than 50 m from any street are not drawn and not counted on any street.
 - Street counts say how many stops were matched to a block, not how bad the road is. A street can be patched often because it is a busy main road.
 - The pavement surveys are older than the newest stops, the 2022 survey covers local streets and the 2024 survey covers main roads, and 14.4% of the blocks on the map have no score.
 - Reader reports are a reader's word. Nobody checks them, and they are not a City record.
@@ -333,7 +338,7 @@ A3: three tests written and committed before any feature code (Test 1 revised af
 
 A4:
 
-- **The notebook.** Cell 6 checks that every stop is accounted for, that no stop moved farther than 50 m, that every stop is inside the Island box and that all five years are present. Cell 14 reads every file back and checks that each is 5 MB or less, that street IDs are unique, that every street shape has facts and the reverse, and that the points and the street counts both add up to the 349,457 stops placed on streets. It ends with "All checks passed" and a list of the five most-patched streets as a sense check.
+- **The notebook.** Cell 6 checks that every stop is accounted for, that no stop moved farther than 50 m, that every stop is inside the Island box and that all five years are present. Cell 14 reads every file back and checks that each is 5 MB or less, that street IDs are unique, that every street shape has facts and the reverse, and that the points and the street counts both add up to the 349,458 stops placed on streets. It ends with "All checks passed" and a list of the five most-patched streets as a sense check.
 - **One source for the numbers.** The totals on the Home and About pages are read from `data/island_summary.json`, the file the notebook writes, so they cannot drift from the notebook.
 - **Automated browser checks.** My AI assistant wrote and ran browser tests in its own workspace (they are not in this repository). They cover the numbers loading from the summary file, the menu, and light and dark mode with text contrast. A much larger set covers the map: search, boroughs and comparison, saving, routes, reports.
 - **My own checks.** On my phone the map could not be seen at all, because the header, the title, the intro and the filter box filled the screen. I asked for them to be smaller, and the fix is in the commit "Made map page fit on phones". My assistant then measured the result at phone widths of 390, 360 and 320 px, with no sideways scroll. I tested every feature of my map on a private browser and made sure point, streets, brorughs and routes were saved, and that pothole markers can be added on the map, as well as the route planner provides at least one route for car, bike and walk categories when two points or locations on the map are selected.
